@@ -921,15 +921,19 @@ function absolutizar(src: string, base: string): string | null {
 export async function fetchNews(
   keywords: string[],
   log?: ApifyRunLog,
-  mercado: Mercado = MERCADO_PADRAO
+  mercado: Mercado = MERCADO_PADRAO,
+  // Só o listening passa isto: estudo de marca olha meses, não as últimas
+  // semanas do report. Sem opts, comportamento idêntico ao de sempre.
+  opts?: { maxAgeDays?: number; maxPages?: number }
 ): Promise<NewsItem[]> {
   const queries = keywords.slice(0, 3);
+  const maxAgeDays = opts?.maxAgeDays ?? NEWS_MAX_AGE_DAYS;
 
   const results = await Promise.all(
     queries.map((q) =>
       runActor<RawNewsPage>(
         "johnvc~GoogleNewsAPI",
-        { q, gl: mercado.news.gl, hl: mercado.news.hl, max_pages: 1 },
+        { q, gl: mercado.news.gl, hl: mercado.news.hl, max_pages: opts?.maxPages ?? 1 },
         { fonte: "news", log }
       ).catch((e) => laneVazia("news", e) as RawNewsPage[])
     )
@@ -941,7 +945,8 @@ export async function fetchNews(
     if (page.error) continue;
     for (const item of page.news_results ?? []) {
       if (!item.title || !item.link || seen.has(item.link)) continue;
-      if (!isRecentNews(item.date)) continue;
+      // com janela própria, quem corta é a data real do artigo (abaixo)
+      if (!opts?.maxAgeDays && !isRecentNews(item.date)) continue;
       seen.add(item.link);
       merged.push({
         title: item.title,
@@ -955,7 +960,7 @@ export async function fetchNews(
 
   // Segunda passada: confere a data de publicação REAL na página do artigo pra
   // barrar o que o Google devolveu como fresco mas na verdade é antigo.
-  const cutoff = Date.now() - NEWS_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+  const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
   const checked = await Promise.all(
     merged.map(async (item) => {
       const { publicadoEm, imagem } = await metadadosDoArtigo(item.link!);

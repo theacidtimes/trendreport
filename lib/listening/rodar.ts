@@ -19,17 +19,21 @@ import { registrarCustos } from "../custos";
 import { mercadoDaMarca } from "../mercados";
 import type { MarcaKnowledge } from "../types";
 import {
+  JANELA_DIAS_NEWS,
   USD_POR_RUN,
   cabeNoTeto,
+  itemComentarioTikTok,
   itemInstagram,
   itemNews,
   itemReddit,
   itemTikTok,
   type ItemColeta,
   type Plano,
+  type RawComentarioTikTok,
   type RawInstagram,
   type RawTikTok,
   type Tarefa,
+  videosParaComentarios,
 } from "./coleta";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -53,9 +57,15 @@ const arred4 = (n: number) => Math.round(n * 10000) / 10000;
 
 async function executarTarefa(
   t: Tarefa,
-  ctx: { mercado: ReturnType<typeof mercadoDaMarca>; restanteUsd: number; log: ApifyRunLog }
+  ctx: {
+    mercado: ReturnType<typeof mercadoDaMarca>;
+    restanteUsd: number;
+    log: ApifyRunLog;
+    /** o que as tarefas anteriores desta rodada já trouxeram (comentários dependem dos vídeos). */
+    anteriores: ItemColeta[];
+  }
 ): Promise<ItemColeta[]> {
-  const { mercado, restanteUsd, log } = ctx;
+  const { mercado, restanteUsd, log, anteriores } = ctx;
   const maxChargeUsd = Math.max(USD_POR_RUN, Math.min(restanteUsd, t.estimativaUsd * 2));
 
   if (t.fonte === "instagram") {
@@ -90,8 +100,24 @@ async function executarTarefa(
       .filter((i): i is ItemColeta => !!i);
   }
 
+  if (t.fonte === "tiktok_comentarios") {
+    const videos = videosParaComentarios(anteriores);
+    if (!videos.length) return []; // nenhum vídeo elegível: não paga nem o start do run
+    const raw = await runActor<RawComentarioTikTok>(
+      "clockworks~tiktok-comments-scraper",
+      {
+        postURLs: videos,
+        commentsPerPost: t.limite,
+        topLevelCommentsPerPost: t.limite,
+        maxRepliesPerComment: 0,
+      },
+      { fonte: "tiktok", log, maxChargeUsd }
+    );
+    return raw.map(itemComentarioTikTok).filter((i): i is ItemColeta => !!i);
+  }
+
   if (t.fonte === "news") {
-    const itens = await fetchNews(t.entradas, log, mercado);
+    const itens = await fetchNews(t.entradas, log, mercado, { maxAgeDays: JANELA_DIAS_NEWS, maxPages: 2 });
     return itens.map(itemNews).filter((i): i is ItemColeta => !!i);
   }
 
@@ -136,6 +162,7 @@ export async function executarRodada(supabase: SupabaseLike, rodadaId: string): 
 
     let gasto = 0;
     let total = 0;
+    const coletados: ItemColeta[] = [];
     const entradas: EntradaLog[] = [];
 
     for (const t of plano.tarefas ?? []) {
@@ -155,7 +182,7 @@ export async function executarRodada(supabase: SupabaseLike, rodadaId: string): 
       let itens: ItemColeta[] = [];
       let falha: string | undefined;
       try {
-        itens = await executarTarefa(t, { mercado, restanteUsd: Math.max(0, teto - gasto), log });
+        itens = await executarTarefa(t, { mercado, restanteUsd: Math.max(0, teto - gasto), log, anteriores: coletados });
       } catch (e) {
         falha = e instanceof Error ? e.message : String(e);
       }
@@ -187,6 +214,7 @@ export async function executarRodada(supabase: SupabaseLike, rodadaId: string): 
         }
       }
       total += itens.length;
+      coletados.push(...itens);
 
       const motivo = log.find((r) => r.falha)?.falha;
       const detalhe = falha ?? (motivo ? `${motivo.motivo}: ${motivo.detalhe}` : undefined);
