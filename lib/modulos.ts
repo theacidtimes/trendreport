@@ -6,6 +6,7 @@ export const MODULO_LABEL: Record<ModuloNome, string> = {
   radar: "Trend Radar",
   reports: "Reports",
   dados_semanticos: "Mapa semântico",
+  listening: "Listening",
 };
 
 // Checagem server-side de MODULO ativo do tenant da sessao (via rpc meus_modulos,

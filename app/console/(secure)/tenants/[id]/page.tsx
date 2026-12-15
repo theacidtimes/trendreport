@@ -107,7 +107,7 @@ export default async function TenantDetailPage(
   const ledger = (ledgerRow ?? []) as CreditoLedger[];
 
   const assinaturaAtual = assinaturas[0] ?? null;
-  const MODULOS_TODOS: ModuloNome[] = ["radar", "reports", "dados_semanticos"];
+  const MODULOS_TODOS: ModuloNome[] = ["radar", "reports", "dados_semanticos", "listening"];
   const ativosMap = MODULOS_TODOS.reduce(
     (acc, m) => {
       acc[m] = modulos.find((x) => x.modulo === m)?.ativo ?? false;

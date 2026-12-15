@@ -15,6 +15,7 @@ const MODULOS: { id: ModuloNome; label: string }[] = [
   { id: "radar", label: "Radar" },
   { id: "reports", label: "Reports" },
   { id: "dados_semanticos", label: "Dados semânticos" },
+  { id: "listening", label: "Listening" },
 ];
 
 export default function TenantCreateDialog() {
@@ -26,7 +27,7 @@ export default function TenantCreateDialog() {
   // submit reenvia so o convite em vez de recriar o tenant (evita duplicata).
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [modulos, setModulos] = useState<Set<ModuloNome>>(
-    () => new Set<ModuloNome>(["radar", "reports", "dados_semanticos"])
+    () => new Set<ModuloNome>(["radar", "reports", "dados_semanticos", "listening"])
   );
 
   const close = useCallback(() => {

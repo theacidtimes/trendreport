@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Bolt,
+  Ear,
   Info,
   LayoutGrid,
   LogOut,
@@ -26,6 +27,7 @@ const NAV = [
   { href: "/dashboard", label: "Reports", icon: LayoutGrid },
   { href: "/dashboard/radar", label: "Radar", icon: Radar, modulo: "radar" },
   { href: "/dashboard/mapa", label: "Mapa semântico", icon: Network, modulo: "dados_semanticos" },
+  { href: "/dashboard/listening", label: "Listening", icon: Ear, modulo: "listening" },
 ] as const;
 
 const ADMIN_NAV = [{ href: "/dashboard/admin", label: "Admin", icon: Bolt }];
