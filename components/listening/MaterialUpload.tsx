@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { registrarMaterial } from "@/app/dashboard/listening/actions";
 
 const MAX_MB = 25;
-const ACEITOS = ".pdf,.docx,.doc,.pptx,.xlsx,.csv,.txt,.md";
+const ACEITOS = ".pdf,.txt,.md";
 
 // O arquivo sobe direto para o bucket privado (a policy confere o tenant no
 // primeiro segmento do caminho) e só depois a linha é registrada no servidor.
@@ -64,9 +64,9 @@ export default function MaterialUpload({ projetoId, tenantId }: { projetoId: str
         className="inline-flex w-fit items-center gap-2 rounded-full bg-surface-2 border border-border text-white text-sm font-medium px-4 py-2 hover:border-purple/50 transition-colors disabled:opacity-60"
       >
         {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
-        {busy ? "Enviando…" : "Subir documento"}
+        {busy ? "Enviando…" : "Subir briefing ou documento"}
       </button>
-      <span className="text-muted text-xs">PDF, Word, deck, planilha ou texto, até {MAX_MB} MB cada.</span>
+      <span className="text-muted text-xs">PDF, texto ou markdown, até {MAX_MB} MB cada.</span>
       {erro && <span className="text-red-400 text-xs">{erro}</span>}
     </div>
   );

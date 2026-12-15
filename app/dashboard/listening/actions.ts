@@ -9,11 +9,14 @@ import {
   avaliarProntidao,
   marcaTemDNA,
   normalizarLista,
-  type Declaracao,
   type Fontes,
 } from "@/lib/listening/prontidao";
+import { lerMaterialComIA, type ArquivoLeitura } from "@/lib/listening/sugestao";
 
 const OBJETIVOS = ["pitch", "cliente_ativo", "estudo_interno"] as const;
+// A leitura manda os arquivos em base64 numa chamada só. O limite da API é 32 MB
+// de requisição, e base64 incha ~33%: 20 MB de arquivo cabe com folga.
+const LIMITE_LEITURA_BYTES = 20 * 1024 * 1024;
 
 async function sessao() {
   const supabase = await createClient();
@@ -47,60 +50,73 @@ export async function criarProjeto(fd: FormData): Promise<void> {
   redirect(`/dashboard/listening/${data.id}`);
 }
 
-// Salva briefing, fontes, declarações e teto num passo só. Mudar o teto desfaz
-// a aprovação: aprovar um valor e depois subir o número sem reaprovar abriria
-// caminho para gastar mais do que alguém aceitou.
+// Salva SÓ o que veio no formulário. A tela é em passos e cada passo manda os
+// seus campos: se o passo 3 apagasse o briefing do passo 2 por não tê-lo no
+// FormData, a planner perderia texto sem aviso.
+const CAMPOS_TEXTO = ["prazo", "escopo_dentro", "escopo_fora", "cliente_nao_quer", "onde_publicar"] as const;
+const CAMPOS_FONTE = ["perfis_proprios", "concorrentes", "creators", "hashtags", "termos_busca", "pracas"] as const;
+
 export async function salvarProjeto(id: string, fd: FormData): Promise<void> {
   const { supabase } = await sessao();
 
   const { data: atual, error: e0 } = await supabase
     .from("listening_projeto")
-    .select("teto_usd, teto_aprovado_em, status")
+    .select("teto_usd, status, fontes")
     .eq("id", id)
     .single();
   if (e0 || !atual) throw new Error("Estudo não encontrado.");
   if (atual.status === "rodando") throw new Error("O estudo está rodando e não pode ser editado.");
 
-  const objetivo = texto(fd, "objetivo");
-  if (objetivo && !(OBJETIVOS as readonly string[]).includes(objetivo)) {
-    throw new Error("Objetivo inválido.");
+  const upd: Record<string, unknown> = {};
+
+  const titulo = texto(fd, "titulo");
+  if (fd.has("titulo") && titulo) upd.titulo = titulo;
+
+  for (const k of CAMPOS_TEXTO) if (fd.has(k)) upd[k] = texto(fd, k);
+
+  if (fd.has("objetivo")) {
+    const o = texto(fd, "objetivo");
+    if (o && !(OBJETIVOS as readonly string[]).includes(o)) throw new Error("Objetivo inválido.");
+    upd.objetivo = o;
   }
 
-  const fontes: Fontes = {
-    perfis_proprios: normalizarLista(String(fd.get("perfis_proprios") ?? ""), true),
-    concorrentes: normalizarLista(String(fd.get("concorrentes") ?? ""), true),
-    creators: normalizarLista(String(fd.get("creators") ?? ""), true),
-    hashtags: normalizarLista(String(fd.get("hashtags") ?? "")).map((h) => h.replace(/^#+/, "")),
-    termos_busca: normalizarLista(String(fd.get("termos_busca") ?? "")),
-    pracas: normalizarLista(String(fd.get("pracas") ?? "")),
-  };
-
-  const declaracoes = DECLARACOES.filter((d) => fd.get(`decl_${d}`) === "on");
-
-  const tetoNovo = Number(String(fd.get("teto_usd") ?? "").replace(",", "."));
-  if (!Number.isFinite(tetoNovo) || tetoNovo <= 0 || tetoNovo > 500) {
-    throw new Error("O teto de custo precisa estar entre US$ 0,01 e US$ 500.");
+  if (CAMPOS_FONTE.some((k) => fd.has(k))) {
+    const fontes: Fontes = { ...((atual.fontes ?? {}) as Fontes) };
+    for (const k of CAMPOS_FONTE) {
+      if (!fd.has(k)) continue;
+      const bruto = String(fd.get(k) ?? "");
+      fontes[k] =
+        k === "hashtags"
+          ? normalizarLista(bruto).map((h) => h.replace(/^#+/, ""))
+          : normalizarLista(bruto, k === "perfis_proprios" || k === "concorrentes" || k === "creators");
+    }
+    upd.fontes = fontes;
   }
-  const tetoMudou = Number(atual.teto_usd) !== tetoNovo;
 
-  const { error } = await supabase
-    .from("listening_projeto")
-    .update({
-      titulo: texto(fd, "titulo") ?? undefined,
-      objetivo,
-      prazo: texto(fd, "prazo"),
-      escopo_dentro: texto(fd, "escopo_dentro"),
-      escopo_fora: texto(fd, "escopo_fora"),
-      cliente_nao_quer: texto(fd, "cliente_nao_quer"),
-      onde_publicar: texto(fd, "onde_publicar"),
-      fontes,
-      declaracoes,
-      teto_usd: tetoNovo,
-      ...(tetoMudou ? { teto_aprovado_em: null, teto_aprovado_por: null } : {}),
-      // Mexeu no estudo depois de liberado: volta a rascunho e passa pelo portão de novo.
-      status: atual.status === "pronto" ? "rascunho" : atual.status,
-    })
-    .eq("id", id);
+  // O marcador _decl diz que o formulário trouxe as declarações (checkbox
+  // desmarcado não vem no FormData; sem o marcador não dá para saber se foi
+  // desmarcado ou se o formulário nem tem o campo).
+  if (fd.has("_decl")) upd.declaracoes = DECLARACOES.filter((d) => fd.get(`decl_${d}`) === "on");
+
+  // Mudar o teto desfaz a aprovação: aprovar um valor e depois subir o número
+  // sem reaprovar abriria caminho para gastar mais do que alguém aceitou.
+  if (fd.has("teto_usd")) {
+    const tetoNovo = Number(String(fd.get("teto_usd") ?? "").replace(",", "."));
+    if (!Number.isFinite(tetoNovo) || tetoNovo <= 0 || tetoNovo > 500) {
+      throw new Error("O teto de custo precisa estar entre US$ 0,01 e US$ 500.");
+    }
+    upd.teto_usd = tetoNovo;
+    if (Number(atual.teto_usd) !== tetoNovo) {
+      upd.teto_aprovado_em = null;
+      upd.teto_aprovado_por = null;
+    }
+  }
+
+  if (!Object.keys(upd).length) return;
+  // Mexeu no estudo depois de liberado: volta a rascunho e passa pelo portão de novo.
+  if (atual.status === "pronto") upd.status = "rascunho";
+
+  const { error } = await supabase.from("listening_projeto").update(upd).eq("id", id);
   if (error) throw new Error(error.message);
   revalidatePath(`/dashboard/listening/${id}`);
 }
@@ -132,6 +148,18 @@ export async function adicionarHipotese(id: string, fd: FormData): Promise<void>
     a_favor: texto(fd, "a_favor"),
     contra: texto(fd, "contra"),
   });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/listening/${id}`);
+}
+
+// Aceitar é o ato que transforma a sugestão da IA em palpite do planejamento.
+export async function aceitarHipotese(id: string, hipoteseId: string): Promise<void> {
+  const { supabase } = await sessao();
+  const { error } = await supabase
+    .from("listening_hipotese")
+    .update({ status: "ativa" })
+    .eq("id", hipoteseId)
+    .eq("projeto_id", id);
   if (error) throw new Error(error.message);
   revalidatePath(`/dashboard/listening/${id}`);
 }
@@ -181,6 +209,124 @@ export async function removerMaterial(id: string, materialId: string): Promise<v
   revalidatePath(`/dashboard/listening/${id}`);
 }
 
+const ehPdf = (nome: string, mime: string | null) => mime === "application/pdf" || /\.pdf$/i.test(nome);
+const ehTexto = (nome: string, mime: string | null) => (mime ?? "").startsWith("text/") || /\.(txt|md)$/i.test(nome);
+
+// Lê o material subido e propõe os campos do estudo. Custa uma chamada ao
+// modelo por clique, então roda só quando a planner pede. Re-ler troca as
+// sugestões anteriores; hipótese já aceita não é tocada.
+export async function lerMaterial(id: string): Promise<void> {
+  const { supabase } = await sessao();
+
+  const { data: p, error } = await supabase
+    .from("listening_projeto")
+    .select("objetivo, status, marca:marcas(nome, yaml_conhecimento)")
+    .eq("id", id)
+    .single();
+  if (error || !p) throw new Error("Estudo não encontrado.");
+  if (p.status === "rodando") throw new Error("O estudo está rodando e não pode ser editado.");
+
+  const { data: materiais } = await supabase
+    .from("listening_material")
+    .select("id, nome, mime, bytes, storage_path")
+    .eq("projeto_id", id)
+    .order("created_at");
+  if (!materiais?.length) throw new Error("Suba ao menos um documento antes de pedir a leitura.");
+
+  const arquivos: ArquivoLeitura[] = [];
+  const lidos: { id: string; nome: string }[] = [];
+  let total = 0;
+
+  for (const m of materiais) {
+    const falhou = async (motivo: string) => {
+      await supabase.from("listening_material").update({ extracao: "falhou", extracao_erro: motivo }).eq("id", m.id);
+    };
+    if (!ehPdf(m.nome, m.mime) && !ehTexto(m.nome, m.mime)) {
+      await falhou("Formato sem leitura. Exporte como PDF.");
+      continue;
+    }
+    if (total + (m.bytes ?? 0) > LIMITE_LEITURA_BYTES) {
+      await falhou("O conjunto passa de 20 MB. Leia em partes ou reduza o arquivo.");
+      continue;
+    }
+    const { data: blob, error: eDown } = await supabase.storage.from("listening-material").download(m.storage_path);
+    if (eDown || !blob) {
+      await falhou("Não foi possível baixar o arquivo.");
+      continue;
+    }
+    const buf = Buffer.from(await blob.arrayBuffer());
+    total += buf.length;
+    arquivos.push(
+      ehPdf(m.nome, m.mime)
+        ? { nome: m.nome, tipo: "pdf", base64: buf.toString("base64") }
+        : { nome: m.nome, tipo: "texto", texto: buf.toString("utf8") }
+    );
+    lidos.push({ id: m.id, nome: m.nome });
+  }
+  if (!arquivos.length) {
+    revalidatePath(`/dashboard/listening/${id}`);
+    throw new Error("Nenhum arquivo pôde ser lido. Veja o motivo em cada um e suba em PDF ou texto.");
+  }
+
+  const marca = p.marca as unknown as { nome: string; yaml_conhecimento: Record<string, unknown> | null } | null;
+  const dna = marca?.yaml_conhecimento ?? {};
+  let leitura;
+  try {
+    leitura = await lerMaterialComIA(arquivos, {
+      marca: marca?.nome ?? "",
+      objetivo: p.objetivo,
+      produto: typeof dna.produto === "string" ? dna.produto : undefined,
+      tom: typeof dna.tom === "string" ? dna.tom : undefined,
+    });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Falha na leitura.";
+    for (const l of lidos) {
+      await supabase.from("listening_material").update({ extracao: "falhou", extracao_erro: msg.slice(0, 300) }).eq("id", l.id);
+    }
+    revalidatePath(`/dashboard/listening/${id}`);
+    throw new Error(`A leitura falhou: ${msg}`);
+  }
+  console.log(
+    `[LISTENING] leitura ${id}: ${arquivos.length} arquivo(s), ${leitura.tokensIn} tokens in, ${leitura.tokensOut} out`
+  );
+
+  const { sugestao } = leitura;
+  for (const l of lidos) {
+    const r = sugestao.resumos.find((x) => x.arquivo === l.nome);
+    await supabase
+      .from("listening_material")
+      .update({ extracao: "ok", extracao_erro: null, resumo: r?.resumo ?? null })
+      .eq("id", l.id);
+  }
+
+  await supabase
+    .from("listening_projeto")
+    .update({ sugestao, sugerido_em: new Date().toISOString() })
+    .eq("id", id);
+
+  // Sugestões antigas e ainda não aceitas saem; as novas entram como sugeridas.
+  await supabase.from("listening_hipotese").delete().eq("projeto_id", id).eq("status", "sugerida");
+  if (sugestao.hipoteses.length) {
+    const { count } = await supabase
+      .from("listening_hipotese")
+      .select("id", { count: "exact", head: true })
+      .eq("projeto_id", id);
+    const { error: eH } = await supabase.from("listening_hipotese").insert(
+      sugestao.hipoteses.map((h, n) => ({
+        projeto_id: id,
+        ordem: (count ?? 0) + n,
+        texto: h.texto,
+        a_favor: h.a_favor || null,
+        contra: h.contra || null,
+        status: "sugerida",
+        sugerida_por_ia: true,
+      }))
+    );
+    if (eH) throw new Error(eH.message);
+  }
+  revalidatePath(`/dashboard/listening/${id}`);
+}
+
 // Libera o estudo para rodar. O portão é conferido AQUI, no servidor, com o que
 // está no banco: o botão desabilitado na tela é só conveniência.
 export async function liberarParaRodar(id: string): Promise<void> {
@@ -194,7 +340,11 @@ export async function liberarParaRodar(id: string): Promise<void> {
 
   const [{ count: materiais }, { count: hipoteses }] = await Promise.all([
     supabase.from("listening_material").select("id", { count: "exact", head: true }).eq("projeto_id", id),
-    supabase.from("listening_hipotese").select("id", { count: "exact", head: true }).eq("projeto_id", id),
+    supabase
+      .from("listening_hipotese")
+      .select("id", { count: "exact", head: true })
+      .eq("projeto_id", id)
+      .eq("status", "ativa"),
   ]);
 
   const r = avaliarProntidao({
@@ -204,7 +354,8 @@ export async function liberarParaRodar(id: string): Promise<void> {
     marcaTemDNA: marcaTemDNA((p.marca as { yaml_conhecimento: unknown } | null)?.yaml_conhecimento),
   });
   if (!r.pronto) {
-    throw new Error(`Faltam ${r.pendentes} item(ns) no portão: ${r.itens.filter((i) => !i.ok).map((i) => i.titulo).join("; ")}.`);
+    const falta = r.itens.filter((i) => i.nivel === "bloqueante" && !i.ok).map((i) => i.titulo);
+    throw new Error(`Faltam ${r.pendentes} item(ns) no portão: ${falta.join("; ")}.`);
   }
 
   const { error: e2 } = await supabase.from("listening_projeto").update({ status: "pronto" }).eq("id", id);
@@ -212,5 +363,3 @@ export async function liberarParaRodar(id: string): Promise<void> {
   revalidatePath(`/dashboard/listening/${id}`);
   revalidatePath("/dashboard/listening");
 }
-
-export type { Declaracao };

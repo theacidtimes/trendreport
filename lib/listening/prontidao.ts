@@ -1,27 +1,20 @@
 // PORTÃO DE PRONTIDÃO do listening.
 //
-// O estudo só roda depois que o planejamento alimentou o sistema (briefing,
-// material do cliente, hipóteses, fontes e teto de custo). Este arquivo é a
-// regra, pura e sem banco: a tela mostra o checklist, a action de "rodar" barra
-// quando `pronto` é false. Decidido em 15/12/2026: o portão BLOQUEIA, e cada
-// item opcional pode ser DECLARADO como inexistente ("não há material"), o que
-// conta como preenchido e fica registrado.
+// O estudo só roda depois que o planejamento alimentou o sistema. Este arquivo é
+// a regra, pura e sem banco: a tela mostra o checklist, a action de "liberar"
+// barra quando `pronto` é false.
+//
+// Histórico: a primeira versão (15/12/2026) tinha 10 itens bloqueantes e ficou
+// pesada de preencher. Agora são 4 BLOQUEANTES (o que, sem isso, gasta dinheiro
+// numa coleta que não se sabe ler) e o resto é RECOMENDADO: aparece na lista,
+// ajuda a leitura, mas não trava. Hipótese é o único bloqueante que pode ser
+// declarado inexistente ("não há hipótese").
 
-export const DECLARACOES = [
-  "sem_material",
-  "sem_hipotese",
-  "sem_fora_de_escopo",
-  "sem_restricao_cliente",
-  "sem_concorrentes",
-] as const;
+export const DECLARACOES = ["sem_hipotese"] as const;
 export type Declaracao = (typeof DECLARACOES)[number];
 
 export const ROTULO_DECLARACAO: Record<Declaracao, string> = {
-  sem_material: "Não há material do cliente",
-  sem_hipotese: "Não há hipótese",
-  sem_fora_de_escopo: "Nada fica de fora",
-  sem_restricao_cliente: "O cliente não restringe nada",
-  sem_concorrentes: "Sem concorrentes ou referências",
+  sem_hipotese: "Não há hipótese: o estudo é exploratório",
 };
 
 export type Fontes = {
@@ -46,7 +39,8 @@ export type ProjetoProntidao = {
 
 export type EntradaProntidao = {
   projeto: ProjetoProntidao;
-  // Quantidade de arquivos subidos e de hipóteses escritas.
+  // Arquivos subidos e hipóteses ATIVAS (as sugeridas pela IA e ainda não
+  // aceitas não entram na conta: hipótese é palpite da planner).
   materiais: number;
   hipoteses: number;
   // O DNA da marca (yaml_conhecimento) tem o essencial preenchido?
@@ -56,19 +50,22 @@ export type EntradaProntidao = {
 export type ItemProntidao = {
   id: string;
   titulo: string;
+  nivel: "bloqueante" | "recomendado";
   ok: boolean;
-  // Verdadeiro quando o item está ok SÓ porque a planner declarou que não existe.
+  // Ok SÓ porque a planner declarou que não existe.
   declarado: boolean;
-  // Se o item pode ser declarado como inexistente, qual declaração o libera.
   declaravel: Declaracao | null;
-  // O que falta, quando não está ok.
   pendencia: string | null;
 };
 
 export type Prontidao = {
   itens: ItemProntidao[];
   pronto: boolean;
+  // Bloqueantes que faltam. É o que impede de liberar.
   pendentes: number;
+  // Recomendados que faltam. Não impedem nada.
+  recomendadosPendentes: number;
+  totalBloqueantes: number;
 };
 
 const tem = (s: string | null | undefined) => !!s && s.trim().length > 0;
@@ -80,95 +77,65 @@ export function avaliarProntidao(e: EntradaProntidao): Prontidao {
   const f = p.fontes ?? {};
   const itens: ItemProntidao[] = [];
 
-  // Item obrigatório: sem saída por declaração.
-  const obrigatorio = (id: string, titulo: string, ok: boolean, pendencia: string) =>
-    itens.push({ id, titulo, ok, declarado: false, declaravel: null, pendencia: ok ? null : pendencia });
+  const item = (nivel: ItemProntidao["nivel"], id: string, titulo: string, ok: boolean, pendencia: string) =>
+    itens.push({ id, titulo, nivel, ok, declarado: false, declaravel: null, pendencia: ok ? null : pendencia });
 
-  // Item opcional: preenchido OU declarado inexistente.
-  const opcional = (
-    id: string,
-    titulo: string,
-    preenchido: boolean,
-    declaracao: Declaracao,
-    pendencia: string
-  ) => {
-    const declarado = !preenchido && decl.has(declaracao);
-    itens.push({
-      id,
-      titulo,
-      ok: preenchido || declarado,
-      declarado,
-      declaravel: declaracao,
-      pendencia: preenchido || declarado ? null : pendencia,
-    });
-  };
-
-  obrigatorio(
+  // ── bloqueantes ─────────────────────────────────────────
+  item(
+    "bloqueante",
     "marca",
     "Marca com DNA cadastrado",
     e.marcaTemDNA,
     "A marca precisa de DNA (produto, tom e perfil comportamental) no cadastro de clientes."
   );
-  obrigatorio(
-    "objetivo",
-    "Para que serve o estudo",
-    tem(p.objetivo),
-    "Escolha: pitch, cliente ativo ou estudo interno."
-  );
-  obrigatorio("prazo", "Prazo de entrega", tem(p.prazo), "Informe até quando o estudo é necessário.");
+  item("bloqueante", "objetivo", "Para que serve o estudo", tem(p.objetivo), "Escolha: pitch, cliente ativo ou estudo interno.");
 
-  opcional(
-    "fora_de_escopo",
-    "O que fica de fora",
-    tem(p.escopo_fora),
-    "sem_fora_de_escopo",
-    "Diga o que fica de fora (produtos, públicos, territórios) ou declare que nada fica."
-  );
-  opcional(
-    "restricao_cliente",
-    "O que o cliente não quer",
-    tem(p.cliente_nao_quer),
-    "sem_restricao_cliente",
-    "Registre o que o cliente declaradamente não quer ou declare que não há restrição."
-  );
-  opcional(
-    "material",
-    "Material do cliente",
-    e.materiais > 0,
-    "sem_material",
-    "Suba ao menos um documento do cliente (briefing, guia de marca, pesquisa) ou declare que não há."
-  );
-  opcional(
-    "hipoteses",
-    "Hipóteses do planejamento",
-    e.hipoteses > 0,
-    "sem_hipotese",
-    "Escreva ao menos uma hipótese, como palpite a testar, ou declare que não há."
-  );
+  const temHipotese = e.hipoteses > 0;
+  const hipDeclarada = !temHipotese && decl.has("sem_hipotese");
+  itens.push({
+    id: "hipoteses",
+    titulo: "Hipóteses do planejamento",
+    nivel: "bloqueante",
+    ok: temHipotese || hipDeclarada,
+    declarado: hipDeclarada,
+    declaravel: "sem_hipotese",
+    pendencia:
+      temHipotese || hipDeclarada
+        ? null
+        : "Escreva ao menos uma hipótese (ou aceite uma sugerida), ou declare que o estudo é exploratório.",
+  });
 
-  obrigatorio(
-    "fontes",
-    "Onde ouvir",
-    lista(f.perfis_proprios).length > 0 || lista(f.termos_busca).length > 0 || lista(f.hashtags).length > 0,
-    "Informe ao menos um perfil próprio, uma hashtag ou um termo de busca."
-  );
-  opcional(
-    "concorrentes",
-    "Concorrentes e referências",
-    lista(f.concorrentes).length > 0,
-    "sem_concorrentes",
-    "Liste concorrentes ou referências para comparar, ou declare que não há."
-  );
-
-  obrigatorio(
+  item(
+    "bloqueante",
     "teto",
     "Teto de custo aprovado",
     tem(p.teto_aprovado_em) && (p.teto_usd ?? 0) > 0,
     "Aprove o teto de gasto da coleta antes de rodar."
   );
 
-  const pendentes = itens.filter((i) => !i.ok).length;
-  return { itens, pronto: pendentes === 0, pendentes };
+  // ── recomendados (não travam) ───────────────────────────
+  item("recomendado", "material", "Material do cliente", e.materiais > 0, "Suba o briefing ou o guia de marca: o sistema lê e já sugere o resto.");
+  item("recomendado", "fora_de_escopo", "O que fica de fora", tem(p.escopo_fora), "Diga o que fica de fora (produtos, públicos, territórios).");
+  item("recomendado", "restricao_cliente", "O que o cliente não quer", tem(p.cliente_nao_quer), "Registre o que o cliente declaradamente não quer.");
+  item(
+    "recomendado",
+    "fontes",
+    "Onde ouvir",
+    lista(f.perfis_proprios).length > 0 || lista(f.termos_busca).length > 0 || lista(f.hashtags).length > 0,
+    "Sem perfis, hashtags ou termos próprios, a coleta usa os termos do DNA da marca."
+  );
+  item("recomendado", "concorrentes", "Concorrentes e referências", lista(f.concorrentes).length > 0, "Liste concorrentes ou referências para comparar.");
+  item("recomendado", "prazo", "Prazo de entrega", tem(p.prazo), "Informe até quando o estudo é necessário.");
+
+  const bloqueantes = itens.filter((i) => i.nivel === "bloqueante");
+  const pendentes = bloqueantes.filter((i) => !i.ok).length;
+  return {
+    itens,
+    pronto: pendentes === 0,
+    pendentes,
+    recomendadosPendentes: itens.filter((i) => i.nivel === "recomendado" && !i.ok).length,
+    totalBloqueantes: bloqueantes.length,
+  };
 }
 
 // O DNA da marca serve ao estudo quando tem o que o skill lê primeiro: o que a
