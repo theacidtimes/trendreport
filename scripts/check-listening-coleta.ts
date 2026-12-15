@@ -2,11 +2,13 @@ import {
   MAX_PERFIS,
   cabeNoTeto,
   ehHandle,
+  itemComentarioTikTok,
   itemInstagram,
   itemNews,
   itemReddit,
   itemTikTok,
   montarPlano,
+  videosParaComentarios,
   perfisDoEstudo,
   termosDoDNA,
   termosDoEstudo,
@@ -61,7 +63,7 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
 {
   const fontes = { perfis_proprios: ["australiangold"], concorrentes: ["bioderma"], termos_busca: ["bronzeado", "autobronzeador"], hashtags: ["bronze"] };
   const folgado = montarPlano({ fontes, termosDNA: [], tetoUsd: 100 });
-  check("plano folgado tem as 4 fontes e não é reduzido", folgado.tarefas.length === 4 && !folgado.reduzido, folgado);
+  check("plano folgado tem as 5 tarefas (inclui comentários) e não é reduzido", folgado.tarefas.length === 5 && !folgado.reduzido, folgado);
   check("estimativa é a soma das tarefas", Math.abs(folgado.estimativaUsd - folgado.tarefas.reduce((a, t) => a + t.estimativaUsd, 0)) < 0.05, folgado);
 
   for (const teto of [20, 3, 1.1, 0.8, 0.5, 0.2]) {
@@ -75,13 +77,14 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
   const vazio = montarPlano({ fontes: {}, termosDNA: [], tetoUsd: 20 });
   check("sem fonte e sem DNA não há tarefa", vazio.tarefas.length === 0, vazio);
   const soDNA = montarPlano({ fontes: {}, termosDNA: ["Australian Gold"], tetoUsd: 20 });
-  check("sem fontes usa o DNA (tiktok, news, reddit)", soDNA.tarefas.map((t) => t.fonte).join() === "tiktok,news,reddit", soDNA);
+  check("sem fontes usa o DNA (tiktok, comentários, news, reddit)", soDNA.tarefas.map((t) => t.fonte).join() === "tiktok,tiktok_comentarios,news,reddit", soDNA);
 
   const muitos = Object.fromEntries([["perfis_proprios", Array.from({ length: 60 }, (_, i) => `conta${i + 10}`)]]);
   const grande = montarPlano({ fontes: muitos, termosDNA: [], tetoUsd: 500 });
   check(`no máximo ${MAX_PERFIS} perfis por rodada`, grande.tarefas[0].entradas.length === MAX_PERFIS, grande.tarefas[0].entradas.length);
 
-  const t = folgado.tarefas[0];
+  const t = folgado.tarefas.find((x) => x.fonte === "tiktok")!;
+  check("reddit pede no máximo 2 termos", (folgado.tarefas.find((x) => x.fonte === "reddit")?.entradas.length ?? 0) <= 2);
   check("cabe no teto com folga", cabeNoTeto(0, 20, t));
   check("não cabe quando o gasto real já encostou no teto", !cabeNoTeto(19.9, 20, t));
 }
@@ -110,6 +113,31 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
   const r = itemReddit({ title: "t", url: "u", communityName: "r/skincare", upVotes: 3 });
   check("reddit entra sem autor, com a comunidade nas métricas", r?.conta === null && r.metricas.comunidade === "r/skincare", r);
   check("item sem url é descartado", itemNews({ title: "x" }) === null && itemReddit({ title: "x" }) === null);
+}
+
+// ── comentários do TikTok ──
+{
+  const c = itemComentarioTikTok({ text: "Eu odeio a sensação melecada, @maria_silva me indicou outro", createTimeISO: "2026-12-10T10:00:00Z", diggCount: 12, replyCommentTotal: 2, videoWebUrl: "https://t/v1", uniqueId: "autora", uid: "123" } as never);
+  check("comentário entra com url do vídeo e texto", c?.url === "https://t/v1" && c.metricas.tipo === "comentario", c);
+  check("comentário não grava conta nem autor", c !== null && c.conta === null && !JSON.stringify(c).includes("autora") && !JSON.stringify(c).includes("123"), c);
+  check("@menção dentro do texto é anonimizada", c !== null && !c.texto!.includes("maria_silva") && c.texto!.includes("@usuário"), c?.texto);
+  check("comentário de uma palavra é descartado", itemComentarioTikTok({ text: "kkkkk", videoWebUrl: "https://t/v1" }) === null);
+  check("comentário sem vídeo é descartado", itemComentarioTikTok({ text: "isso aconteceu comigo ontem na praia" }) === null);
+
+  const agora = Date.parse("2026-12-15T00:00:00Z");
+  const mk = (url: string, text: string, comentarios: number) =>
+    itemTikTok({ webVideoUrl: url, text, textLanguage: "pt", createTimeISO: "2026-12-01T00:00:00Z", playCount: 1000, commentCount: comentarios }, "pt", 180, agora)!;
+  const itens = [
+    mk("https://t/a", "autobronzeador de domingo", 300),
+    mk("https://t/b", "kkkk ooooh morena", 5000), // viral, fora do assunto
+    mk("https://t/c", "protetor solar toque seco", 40),
+    mk("https://t/d", "bronze rápido", 3), // pouca conversa
+  ];
+  check("vídeo fora do assunto é marcado como não relevante", itens[1].metricas.relevante === false && itens[0].metricas.relevante === true);
+  const escolhidos = videosParaComentarios(itens);
+  check("comentários vêm dos relevantes e mais comentados, não do viral irrelevante", escolhidos.join() === "https://t/a,https://t/c", escolhidos);
+  check("respeita o máximo de vídeos", videosParaComentarios(itens, 1).length === 1);
+  check("sem vídeo elegível não há o que coletar", videosParaComentarios([]).length === 0);
 }
 
 console.log(falhas === 0 ? "\nOK" : `\n${falhas} FALHA(S)`);

@@ -14,6 +14,8 @@ import type { Fontes } from "./prontidao";
 
 export type Papel = "proprio" | "concorrente" | "creator" | "busca";
 export type FonteColeta = "instagram" | "tiktok" | "news" | "reddit";
+/** Tarefa de comentários: os itens que ela grava são fonte "tiktok" com metricas.tipo = "comentario". */
+export type FonteTarefa = FonteColeta | "tiktok_comentarios";
 
 // ESTIMATIVAS, não preço de tabela. Servem para (a) mostrar à planner quanto a
 // rodada deve custar antes de aprovar e (b) encolher o plano quando passa do
@@ -27,14 +29,20 @@ export const USD_POR_CONSULTA_NEWS = 0.02;
 export const USD_POR_RUN = 0.05;
 
 export const POSTS_POR_PERFIL = 30;
-export const VIDEOS_POR_BUSCA = 20;
+export const VIDEOS_POR_BUSCA = 30;
 export const MAX_PERFIS = 25;
 export const MAX_BUSCAS_TIKTOK = 10;
 export const MAX_CONSULTAS_NEWS = 3;
+export const MAX_TERMOS_REDDIT = 2; // o Reddit por busca estourou 420s com 4 termos
+export const USD_POR_COMENTARIO_TIKTOK = 0.00075;
+export const VIDEOS_COM_COMENTARIO = 20;
+export const COMENTARIOS_POR_VIDEO = 25;
+export const MIN_COMENTARIOS_VIDEO = 10; // vídeo com menos que isso não rende conversa
+export const JANELA_DIAS_NEWS = 120;
 const MIN_POR_ENTRADA = 5;
 
 export type Tarefa = {
-  fonte: FonteColeta;
+  fonte: FonteTarefa;
   rotulo: string;
   /** perfis (instagram) ou termos (demais). */
   entradas: string[];
@@ -112,6 +120,9 @@ export function estimarTikTok(buscas: number, porBusca: number) {
 export function estimarNews(consultas: number) {
   return consultas * (USD_POR_RUN + USD_POR_CONSULTA_NEWS);
 }
+export function estimarComentarios(videos: number, porVideo: number) {
+  return videos ? USD_POR_RUN + videos * porVideo * USD_POR_COMENTARIO_TIKTOK : 0;
+}
 export function estimarReddit(termos: string[]) {
   if (!termos.length) return 0;
   const maxItems = Number(inputRedditTema(termos).maxItems) || 0;
@@ -128,7 +139,7 @@ export function montarPlano(args: { fontes: Fontes; termosDNA: string[]; tetoUsd
   const { termos, hashtags } = termosDoEstudo(fontes, termosDNA);
   const buscasTikTok = [...hashtags, ...termos].slice(0, MAX_BUSCAS_TIKTOK);
   const consultasNews = termos.slice(0, MAX_CONSULTAS_NEWS);
-  const termosReddit = termosRedditTema({ social: termos, news: [], adjacent: [] });
+  const termosReddit = termosRedditTema({ social: termos, news: [], adjacent: [] }).slice(0, MAX_TERMOS_REDDIT);
 
   const tarefas: Tarefa[] = [];
   if (perfis.length) {
@@ -148,6 +159,15 @@ export function montarPlano(args: { fontes: Fontes; termosDNA: string[]; tetoUsd
       entradas: buscasTikTok,
       limite: VIDEOS_POR_BUSCA,
       estimativaUsd: estimarTikTok(buscasTikTok.length, VIDEOS_POR_BUSCA),
+    });
+  }
+  if (buscasTikTok.length) {
+    tarefas.push({
+      fonte: "tiktok_comentarios",
+      rotulo: "TikTok: comentários dos vídeos mais comentados",
+      entradas: [`até ${VIDEOS_COM_COMENTARIO} vídeos relevantes da busca acima`],
+      limite: COMENTARIOS_POR_VIDEO,
+      estimativaUsd: estimarComentarios(VIDEOS_COM_COMENTARIO, COMENTARIOS_POR_VIDEO),
     });
   }
   if (consultasNews.length) {
@@ -192,7 +212,7 @@ export function montarPlano(args: { fontes: Fontes; termosDNA: string[]; tetoUsd
     }
   }
   // 2) Ainda passa: tira as fontes de menor prioridade, de trás para frente.
-  for (const fonte of ["reddit", "news", "tiktok", "instagram"] as const) {
+  for (const fonte of ["reddit", "tiktok_comentarios", "news", "tiktok", "instagram"] as const) {
     if (soma(tarefas) <= teto) break;
     const i = tarefas.findIndex((t) => t.fonte === fonte);
     if (i >= 0) {
@@ -284,6 +304,14 @@ export type RawTikTok = {
   videoMeta?: { duration?: number };
 };
 
+// Busca aberta do TikTok traz muito vídeo sem relação com o assunto. Marcamos
+// (não apagamos) o que não fala de bronze/sol/proteção/beleza, e só o marcado
+// relevante entra na escolha dos vídeos para coletar comentários.
+const RE_TEMA = /bronz|\bsol\b|solar|protetor|ver[aã]o|glow|marquinha|areia|oleos|toque seco|autobronz|fps/i;
+export function ehRelevante(texto: string | null, hashtags: string[] = []) {
+  return RE_TEMA.test(`${texto ?? ""} ${hashtags.join(" ")}`);
+}
+
 export function itemTikTok(raw: RawTikTok, idioma: string, janelaDias: number, agora = Date.now()): ItemColeta | null {
   if (!raw.webVideoUrl || raw.isAd || raw.isSponsored) return null;
   // idioma conhecido e diferente do mercado: é viral gringo que a busca aberta traz
@@ -291,24 +319,73 @@ export function itemTikTok(raw: RawTikTok, idioma: string, janelaDias: number, a
   const quando = data(raw.createTimeISO);
   // O filtro de data do actor está desativado na origem (ver fetchTikTok).
   if (quando && (agora - new Date(quando).getTime()) / 86_400_000 > janelaDias) return null;
+  const texto = cortar(raw.text);
+  const hashtags = (raw.hashtags ?? []).map((h) => h.name).filter((n): n is string => !!n).slice(0, 30);
   return {
     fonte: "tiktok",
     papel: "busca",
     conta: null, // autor de vídeo de busca não é gravado
     url: raw.webVideoUrl,
-    texto: cortar(raw.text),
+    texto,
     publicado_em: quando,
     metricas: limpar({
+      tipo: "video",
+      relevante: ehRelevante(texto, hashtags),
       views: num(raw.playCount),
       curtidas: num(raw.diggCount),
       comentarios: num(raw.commentCount),
       compartilhamentos: num(raw.shareCount),
       duracao_s: num(raw.videoMeta?.duration),
-      hashtags: (raw.hashtags ?? []).map((h) => h.name).filter((n): n is string => !!n).slice(0, 30),
+      hashtags,
       som: raw.musicMeta?.musicName,
       som_original: raw.musicMeta?.musicOriginal,
     }),
   };
+}
+
+export type RawComentarioTikTok = {
+  text?: string;
+  createTimeISO?: string;
+  diggCount?: number;
+  replyCommentTotal?: number;
+  videoWebUrl?: string;
+  submittedVideoUrl?: string;
+};
+
+/**
+ * Comentário de vídeo. Privacidade: o autor do comentário (uniqueId, uid,
+ * avatar) nunca é lido, e @menções dentro do texto viram "@usuário".
+ */
+export function itemComentarioTikTok(raw: RawComentarioTikTok): ItemColeta | null {
+  const texto = cortar((raw.text ?? "").replace(/@[\w.]+/g, "@usuário"), 600);
+  // comentário de 1 palavra ("kkkk", "lindo") não é relato
+  if (!texto || texto.length < 12) return null;
+  const video = raw.videoWebUrl ?? raw.submittedVideoUrl ?? null;
+  if (!video) return null;
+  return {
+    fonte: "tiktok",
+    papel: "busca",
+    conta: null,
+    url: video,
+    texto,
+    publicado_em: data(raw.createTimeISO),
+    metricas: limpar({
+      tipo: "comentario",
+      curtidas: num(raw.diggCount),
+      respostas: num(raw.replyCommentTotal),
+    }),
+  };
+}
+
+/** Os vídeos relevantes e mais comentados da própria rodada: de onde vêm os comentários. */
+export function videosParaComentarios(itens: ItemColeta[], max = VIDEOS_COM_COMENTARIO): string[] {
+  return itens
+    .filter((i) => i.fonte === "tiktok" && i.metricas.tipo === "video" && i.metricas.relevante === true && i.url)
+    .map((i) => ({ url: i.url as string, c: Number(i.metricas.comentarios ?? 0) }))
+    .filter((v) => v.c >= MIN_COMENTARIOS_VIDEO)
+    .sort((a, b) => b.c - a.c)
+    .slice(0, max)
+    .map((v) => v.url);
 }
 
 export function itemNews(raw: { title?: string; link?: string; source?: string; snippet?: string; date?: string }): ItemColeta | null {
