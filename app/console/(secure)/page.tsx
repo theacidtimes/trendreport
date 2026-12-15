@@ -22,6 +22,7 @@ const MODULO_LABEL: Record<ModuloNome, string> = {
   radar: "Radar",
   reports: "Reports",
   dados_semanticos: "Dados",
+  listening: "Listening",
 };
 
 const PLANO_LABEL: Record<string, string> = {

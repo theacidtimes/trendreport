@@ -12,7 +12,7 @@ import type { ModuloNome } from "@/lib/types";
 const TIPOS = ["studio", "agency", "holding", "company"] as const;
 const STATUS = ["ativo", "suspenso", "cancelado"] as const;
 const PLANOS = ["mensal", "trimestral", "semestral", "anual"] as const;
-const MODULOS: ModuloNome[] = ["radar", "reports", "dados_semanticos"];
+const MODULOS: ModuloNome[] = ["radar", "reports", "dados_semanticos", "listening"];
 
 type Tipo = (typeof TIPOS)[number];
 type Status = (typeof STATUS)[number];

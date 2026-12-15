@@ -444,7 +444,7 @@ export interface TenantUser {
 
 // Módulos = os "apps" do Acid Fabric que o tenant assinou (analogia Adobe).
 // Fase 4A. Enforcement (esconder feature não assinada) vem nas fatias de UI.
-export type ModuloNome = 'radar' | 'reports' | 'dados_semanticos'
+export type ModuloNome = 'radar' | 'reports' | 'dados_semanticos' | 'listening'
 
 export interface TenantModulo {
   tenant_id: string

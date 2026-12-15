@@ -10,6 +10,7 @@ const MODULOS: { id: ModuloNome; label: string }[] = [
   { id: "radar", label: "Radar" },
   { id: "reports", label: "Reports" },
   { id: "dados_semanticos", label: "Dados semânticos" },
+  { id: "listening", label: "Listening" },
 ];
 
 export default function ModuloToggles({
