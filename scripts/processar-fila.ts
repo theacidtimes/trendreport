@@ -68,6 +68,10 @@ async function main() {
   // folga pra isso.
   do {
     voltas++;
+    // Rodadas de coleta do listening (uma por volta, são pagas e demoradas).
+    // Fica antes dos reports porque o pedido foi um clique explícito.
+    await processarListening(supabase);
+
     const ate = new Date(Date.now() - CARENCIA_SEGUNDOS * 1000).toISOString();
 
     // Mais antigo primeiro: quem esperou mais, gera antes.
@@ -101,6 +105,54 @@ async function main() {
   // Job vermelho quando algo falhou — a varredura de manutenção lê execuções
   // falhas do Actions e te avisa. Silêncio só quando foi tudo bem.
   if (falhas) process.exitCode = 1;
+}
+
+// Uma rodada de coleta do listening por volta. Fica "rodando" só enquanto o
+// processo vive: se o runner morreu no meio, a rodada trava nesse estado e
+// bloquearia novos pedidos (índice de rodada ativa por estudo). Por isso, antes
+// de pegar a próxima, as que estão "rodando" há mais de 60 min são encerradas
+// como falha. O custo de cada run já foi gravado em custos_uso na hora.
+const RODADA_TRAVADA_MIN = 60;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function processarListening(supabase: any) {
+  const limite = new Date(Date.now() - RODADA_TRAVADA_MIN * 60_000).toISOString();
+  const { data: travadas } = await supabase
+    .from("listening_rodada")
+    .update({
+      status: "falhou",
+      erro: "Interrompida: o worker parou no meio. O custo dos runs já iniciados está em custos_uso.",
+      concluida_em: new Date().toISOString(),
+    })
+    .eq("status", "rodando")
+    .lt("iniciada_em", limite)
+    .select("projeto_id");
+  for (const t of (travadas ?? []) as { projeto_id: string }[]) {
+    await supabase.from("listening_projeto").update({ status: "falhou" }).eq("id", t.projeto_id);
+  }
+
+  const { data: proxima, error } = await supabase
+    .from("listening_rodada")
+    .select("id")
+    .eq("status", "na_fila")
+    .order("pedida_em", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.error(`[FILA] Falha ao ler a fila do listening: ${error.message}`);
+    return;
+  }
+  if (!proxima) return;
+
+  console.log(`\n[FILA] ── rodada de listening ${proxima.id} ──`);
+  const res = spawnSync("npx", ["tsx", "scripts/listening-rodada.ts"], {
+    stdio: "inherit",
+    env: { ...process.env, LISTENING_RODADA_ID: proxima.id },
+  });
+  if (res.status !== 0) {
+    console.error(`[FILA] rodada ${proxima.id} terminou com código ${res.status}.`);
+    process.exitCode = 1;
+  }
 }
 
 type ItemFila = {

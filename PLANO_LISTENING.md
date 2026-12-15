@@ -18,7 +18,7 @@ Origem do método: skill `dna-de-quem-compra` (`~/fashionreport/skills/`), etapa
 ## Fases
 1. **Alimentação e portão** (feita): migration `0052`, módulo `listening`, regra de prontidão com teste, telas de projeto em 4 passos.
 2. **Material do cliente** (feita para PDF, txt e md): migration `0053`, leitura por IA que sugere os campos. Falta docx, deck e planilha, e registrar o custo da leitura em `custos_uso`.
-3. **Rodada:** orçamento por fonte, coleta pelos actors de `lib/apify.ts`, aprovação, custo real contra o teto, acervo.
+3. **Rodada (feita, 15/12/2026):** migration `0054` (`listening_rodada`, `listening_item`, origem `listening` em `custos_uso`). O botão "Rodar coleta" (passo 4) mostra o plano e a estimativa e É a aprovação do gasto; grava a rodada em `na_fila`. O worker da fila de reports (`scripts/processar-fila.ts`, GitHub Actions) puxa e chama `scripts/listening-rodada.ts` → `lib/listening/rodar.ts`. Fontes: Instagram (perfis cadastrados), TikTok (termos e hashtags), notícias, Reddit por tema. O plano encolhe para caber no teto, cada run recebe `maxTotalChargeUsd`, o custo real é conferido a cada tarefa e vai para `custos_uso`. Só conta cadastrada pela planner tem nome gravado; autor de vídeo de busca e de Reddit não é gravado. Pendente: comentários, YouTube, Instagram por hashtag, praças diferentes do país da marca, e validar os actors contra a Apify real (nada foi rodado ainda).
 4. **Leitura:** síntese por IA (oficial × observado, públicos, vozes, hipóteses com veredito) e o site com as abas Leitura, Público, Formatos e Hipóteses.
 5. **Publicação** por link público, no padrão dos reports.
 

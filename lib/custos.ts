@@ -16,7 +16,7 @@ type SupabaseLike = any;
 export type RegistroCusto = {
   tenantId?: string | null;
   marcaId?: string | null;
-  origem: "radar" | "report" | "desconhecido";
+  origem: "radar" | "report" | "listening" | "desconhecido";
   provedor: "apify" | "anthropic";
   /** fonte do scrape quando apify; modelo quando anthropic. */
   detalhe?: string | null;

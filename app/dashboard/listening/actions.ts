@@ -12,6 +12,7 @@ import {
   type Fontes,
 } from "@/lib/listening/prontidao";
 import { lerMaterialComIA, type ArquivoLeitura } from "@/lib/listening/sugestao";
+import { montarPlano, termosDoDNA } from "@/lib/listening/coleta";
 
 const OBJETIVOS = ["pitch", "cliente_ativo", "estudo_interno"] as const;
 // A leitura manda os arquivos em base64 numa chamada só. O limite da API é 32 MB
@@ -362,4 +363,62 @@ export async function liberarParaRodar(id: string): Promise<void> {
   if (e2) throw new Error(e2.message);
   revalidatePath(`/dashboard/listening/${id}`);
   revalidatePath("/dashboard/listening");
+}
+
+// Pedir a rodada É a aprovação do gasto: a tela mostra a estimativa e o teto
+// ao lado do botão. O plano e o teto ficam congelados na rodada. Quem coleta é o
+// worker da fila (GitHub Actions), que puxa as rodadas em 'na_fila'.
+export async function pedirRodada(id: string): Promise<void> {
+  const { supabase, user } = await sessao();
+  const { data: p, error } = await supabase
+    .from("listening_projeto")
+    .select("status, fontes, teto_usd, teto_aprovado_em, marca:marcas(yaml_conhecimento)")
+    .eq("id", id)
+    .single();
+  if (error || !p) throw new Error("Estudo não encontrado.");
+  if (!["pronto", "concluido", "falhou"].includes(p.status)) {
+    throw new Error(
+      p.status === "rodando"
+        ? "Já há uma coleta em andamento neste estudo."
+        : "Libere o estudo (passo 4) antes de rodar a coleta."
+    );
+  }
+  if (!p.teto_aprovado_em) throw new Error("Aprove o teto de custo antes de rodar a coleta.");
+
+  const teto = Number(p.teto_usd);
+  const plano = montarPlano({
+    fontes: (p.fontes ?? {}) as Fontes,
+    termosDNA: termosDoDNA((p.marca as unknown as { yaml_conhecimento: unknown } | null)?.yaml_conhecimento),
+    tetoUsd: teto,
+  });
+  if (!plano.tarefas.length) {
+    throw new Error("Não há o que coletar: cadastre perfis, termos ou hashtags no passo 3, ou complete os termos do DNA da marca.");
+  }
+
+  const { error: e2 } = await supabase.from("listening_rodada").insert({
+    projeto_id: id,
+    teto_usd: teto,
+    estimativa_usd: plano.estimativaUsd,
+    plano,
+    pedida_por: user.id,
+  });
+  if (e2) {
+    // índice único: uma rodada ativa por estudo (o duplo clique não cobra duas vezes)
+    if (e2.code === "23505") throw new Error("Já existe uma coleta na fila ou em andamento neste estudo.");
+    throw new Error(e2.message);
+  }
+  revalidatePath(`/dashboard/listening/${id}`);
+}
+
+export async function cancelarRodada(id: string, rodadaId: string): Promise<void> {
+  const { supabase } = await sessao();
+  // Só cancela o que ainda não começou: coleta em andamento já está gastando.
+  const { error } = await supabase
+    .from("listening_rodada")
+    .update({ status: "cancelada", concluida_em: new Date().toISOString() })
+    .eq("id", rodadaId)
+    .eq("projeto_id", id)
+    .eq("status", "na_fila");
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/listening/${id}`);
 }

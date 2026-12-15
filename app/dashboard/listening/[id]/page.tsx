@@ -11,12 +11,16 @@ import {
   type Fontes,
 } from "@/lib/listening/prontidao";
 import type { Sugestao } from "@/lib/listening/sugestao";
+import { montarPlano, termosDoDNA } from "@/lib/listening/coleta";
+import type { EntradaLog } from "@/lib/listening/rodar";
 import {
   aceitarHipotese,
   adicionarHipotese,
   aprovarTeto,
+  cancelarRodada,
   lerMaterial,
   liberarParaRodar,
+  pedirRodada,
   removerHipotese,
   removerMaterial,
   salvarProjeto,
@@ -76,7 +80,7 @@ export default async function ProjetoListeningPage(props: {
     .maybeSingle();
   if (!p) notFound();
 
-  const [{ data: materiais }, { data: hipoteses }] = await Promise.all([
+  const [{ data: materiais }, { data: hipoteses }, { data: rodadas }] = await Promise.all([
     supabase
       .from("listening_material")
       .select("id, nome, bytes, resumo, extracao, extracao_erro")
@@ -87,6 +91,12 @@ export default async function ProjetoListeningPage(props: {
       .select("id, texto, a_favor, contra, status")
       .eq("projeto_id", id)
       .order("ordem"),
+    supabase
+      .from("listening_rodada")
+      .select("id, status, teto_usd, estimativa_usd, custo_usd, log, erro, pedida_em, concluida_em")
+      .eq("projeto_id", id)
+      .order("pedida_em", { ascending: false })
+      .limit(5),
   ]);
 
   const marca = p.marca as { nome: string; yaml_conhecimento: unknown } | null;
@@ -103,6 +113,13 @@ export default async function ProjetoListeningPage(props: {
     marcaTemDNA: marcaTemDNA(marca?.yaml_conhecimento),
   });
   const liberado = p.status === "pronto";
+  const podeRodar = ["pronto", "concluido", "falhou"].includes(p.status) && !!p.teto_aprovado_em;
+  const ativa = (rodadas ?? []).find((r) => r.status === "na_fila" || r.status === "rodando");
+  const plano = montarPlano({
+    fontes,
+    termosDNA: termosDoDNA(marca?.yaml_conhecimento),
+    tetoUsd: Number(p.teto_usd),
+  });
 
   // Campo salvo vence; vazio recebe a sugestão do material, marcada na tela.
   const com = (salvo: string | null | undefined, sugerido?: string) => {
@@ -447,9 +464,105 @@ export default async function ProjetoListeningPage(props: {
             </form>
             {liberado && (
               <p className="text-muted text-xs leading-relaxed">
-                A coleta e a leitura ainda não existem nesta versão. O estudo fica liberado e aguardando a rodada.
+                Estudo liberado. A coleta roda na seção abaixo.
               </p>
             )}
+          </section>
+
+          <section className={CARD}>
+            <h2 className="text-white font-medium">Coleta</h2>
+            {plano.tarefas.length === 0 ? (
+              <p className="text-muted text-sm">
+                Não há o que coletar ainda. Cadastre perfis, termos ou hashtags no passo 3, ou complete os termos de
+                busca no DNA da marca.
+              </p>
+            ) : (
+              <>
+                <ul className="flex flex-col gap-2 text-sm">
+                  {plano.tarefas.map((t) => (
+                    <li key={t.fonte} className="flex flex-col gap-0.5">
+                      <span className="text-white">
+                        {t.rotulo} <span className="text-muted tabular-nums">· ~US$ {t.estimativaUsd.toFixed(2)}</span>
+                      </span>
+                      <span className="text-muted text-xs break-words">
+                        {t.fonte === "instagram"
+                          ? t.entradas.map((e) => `@${e}`).join(", ")
+                          : t.entradas.join(", ")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-sm text-white">
+                  Estimativa: US$ {plano.estimativaUsd.toFixed(2)} · teto da rodada: US$ {Number(p.teto_usd).toFixed(2)}
+                </p>
+                {plano.reduzido && (
+                  <p className="text-xs text-muted leading-relaxed">
+                    A estimativa passava do teto, então o plano foi encolhido (menos posts por perfil)
+                    {plano.omitidas.length ? ` e ficou de fora: ${plano.omitidas.join(", ")}` : ""}. Para coletar mais,
+                    aumente o teto e aprove de novo.
+                  </p>
+                )}
+                <p className="text-xs text-muted leading-relaxed">
+                  Confira os perfis acima: o sistema coleta exatamente essas contas. A estimativa é para cima; o custo
+                  real aparece depois. Só conta de marca, loja ou criador: pessoa física não entra.
+                </p>
+                <form action={pedirRodada.bind(null, id)}>
+                  <SubmitButton pendente="Pedindo…" disabled={!podeRodar || !!ativa} className={BTN}>
+                    {ativa ? "Coleta em andamento" : `Rodar coleta (até US$ ${Number(p.teto_usd).toFixed(2)})`}
+                  </SubmitButton>
+                </form>
+                {!podeRodar && !ativa && (
+                  <p className="text-muted text-xs">Libere o estudo e aprove o teto acima para rodar.</p>
+                )}
+              </>
+            )}
+
+            {(rodadas ?? []).length > 0 && (
+              <ul className="flex flex-col gap-3 pt-3 border-t border-border">
+                {(rodadas ?? []).map((r) => {
+                  const log = (r.log ?? []) as EntradaLog[];
+                  const itens = log.reduce((a, e) => a + e.itens, 0);
+                  const rotulo: Record<string, string> = {
+                    na_fila: "Na fila (começa em até 1 minuto)",
+                    rodando: "Rodando",
+                    concluida: "Concluída",
+                    falhou: "Falhou",
+                    cancelada: "Cancelada",
+                  };
+                  return (
+                    <li key={r.id} className="rounded-2xl bg-surface-2 border border-border p-4 flex flex-col gap-1.5 text-sm">
+                      <span className="text-white font-medium">
+                        {rotulo[r.status] ?? r.status}
+                        <span className="text-muted font-normal">
+                          {" "}
+                          · {new Date(r.pedida_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                        </span>
+                      </span>
+                      <span className="text-muted text-xs tabular-nums">
+                        {itens} itens · custo real US$ {Number(r.custo_usd).toFixed(2)} de US$ {Number(r.teto_usd).toFixed(2)}
+                      </span>
+                      {log.map((e) => (
+                        <span key={e.fonte} className="text-xs text-muted">
+                          {e.rotulo}: {e.estado === "ok" ? `${e.itens} itens` : e.estado}
+                          {e.detalhe ? ` (${e.detalhe})` : ""}
+                        </span>
+                      ))}
+                      {r.erro && <span className="text-xs text-red-300">{r.erro}</span>}
+                      {r.status === "na_fila" && (
+                        <form action={cancelarRodada.bind(null, id, r.id)}>
+                          <SubmitButton pendente="…" className={BTN2}>
+                            Cancelar
+                          </SubmitButton>
+                        </form>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="text-muted text-xs leading-relaxed">
+              Depois da coleta vêm a leitura (veredito das hipóteses) e o site de entrega: ainda não existem nesta versão.
+            </p>
           </section>
         </>
       )}
