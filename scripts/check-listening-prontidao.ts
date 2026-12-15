@@ -6,12 +6,14 @@ import {
   type EntradaProntidao,
 } from "../lib/listening/prontidao";
 
-// Portão de prontidão do listening (15/12/2026).
+// Portão de prontidão do listening (15/12/2026, enxugado no mesmo dia).
 //
-// O risco que isto vigia: o portão é a única coisa entre um projeto vazio e uma
-// coleta paga. Um item que vira "ok" sem querer (declaração que vaza para o item
-// errado, teto "aprovado" sem aprovação, material contado sem arquivo) gasta
-// dinheiro de um estudo que nunca teve o que precisa para ser lido.
+// O risco que isto vigia: o portão é a única coisa entre um estudo vazio e uma
+// coleta paga. São 4 itens BLOQUEANTES (marca com DNA, objetivo, hipótese ou
+// declaração de exploratório, teto aprovado); o resto é recomendado e não pode
+// travar. Um bloqueante que vira "ok" sem querer gasta dinheiro à toa; um
+// recomendado que passa a travar volta ao formulário de 10 campos que foi
+// descartado por pesado.
 
 let falhas = 0;
 const check = (nome: string, ok: boolean, extra?: unknown) => {
@@ -20,119 +22,108 @@ const check = (nome: string, ok: boolean, extra?: unknown) => {
   if (!ok) console.log("   ", JSON.stringify(extra));
 };
 
-const DECL_TODAS = [
-  "sem_material",
-  "sem_hipotese",
-  "sem_fora_de_escopo",
-  "sem_restricao_cliente",
-  "sem_concorrentes",
-];
-
-const completo = (): EntradaProntidao => ({
+// O mínimo: só o que bloqueia, nada de recomendado.
+const minimo = (): EntradaProntidao => ({
   projeto: {
     objetivo: "cliente_ativo",
-    prazo: "2026-12-17",
-    escopo_fora: "Linha facial fica de fora do primeiro estudo",
-    cliente_nao_quer: "Gen Z como alvo",
-    fontes: { perfis_proprios: ["australiangold_br"], concorrentes: ["neutrogenabrasil"] },
-    declaracoes: [],
-    teto_usd: 20,
-    teto_aprovado_em: "2026-12-15T12:00:00Z",
-  },
-  materiais: 1,
-  hipoteses: 3,
-  marcaTemDNA: true,
-});
-
-const pendencias = (e: EntradaProntidao) =>
-  avaliarProntidao(e).itens.filter((i) => !i.ok).map((i) => i.id);
-
-// ── tudo preenchido ───────────────────────────────────────
-const ok = avaliarProntidao(completo());
-check("projeto completo libera", ok.pronto && ok.pendentes === 0, ok);
-
-// ── projeto vazio: bloqueia e lista tudo ──────────────────
-const vazio: EntradaProntidao = {
-  projeto: {
-    objetivo: null,
     prazo: null,
     escopo_fora: null,
     cliente_nao_quer: null,
     fontes: null,
-    declaracoes: null,
+    declaracoes: [],
     teto_usd: 20,
-    teto_aprovado_em: null,
+    teto_aprovado_em: "2026-12-15T12:00:00Z",
   },
   materiais: 0,
-  hipoteses: 0,
-  marcaTemDNA: false,
-};
-const v = avaliarProntidao(vazio);
-check("projeto vazio bloqueia", !v.pronto, v);
-check("projeto vazio lista os 10 itens como pendentes", v.pendentes === 10, v.pendentes);
+  hipoteses: 1,
+  marcaTemDNA: true,
+});
 
-// ── teto: aprovar é ato explícito ─────────────────────────
+const faltam = (e: EntradaProntidao) =>
+  avaliarProntidao(e)
+    .itens.filter((i) => i.nivel === "bloqueante" && !i.ok)
+    .map((i) => i.id);
+
+// ── o mínimo libera ───────────────────────────────────────
+const m = avaliarProntidao(minimo());
+check("só os 4 bloqueantes já libera", m.pronto && m.pendentes === 0, m);
+check("são 4 bloqueantes", m.totalBloqueantes === 4, m.totalBloqueantes);
+check("recomendados faltando não travam, só contam", m.recomendadosPendentes === 6, m.recomendadosPendentes);
+
+// ── cada bloqueante, sozinho, trava ───────────────────────
 {
-  const e = completo();
-  e.projeto.teto_aprovado_em = null;
-  check("teto com valor mas sem aprovação bloqueia", pendencias(e).join() === "teto", pendencias(e));
-  const z = completo();
+  const a = minimo();
+  a.marcaTemDNA = false;
+  check("marca sem DNA trava", faltam(a).join() === "marca", faltam(a));
+  const b = minimo();
+  b.projeto.objetivo = null;
+  check("sem objetivo trava", faltam(b).join() === "objetivo", faltam(b));
+  const c = minimo();
+  c.hipoteses = 0;
+  check("sem hipótese e sem declarar trava", faltam(c).join() === "hipoteses", faltam(c));
+  const d = minimo();
+  d.projeto.teto_aprovado_em = null;
+  check("teto com valor mas sem aprovação trava", faltam(d).join() === "teto", faltam(d));
+  const z = minimo();
   z.projeto.teto_usd = 0;
-  check("teto zero bloqueia mesmo aprovado", pendencias(z).join() === "teto", pendencias(z));
+  check("teto zero trava mesmo aprovado", faltam(z).join() === "teto", faltam(z));
 }
 
-// ── obrigatórios não têm saída por declaração ─────────────
+// ── estudo vazio ──────────────────────────────────────────
 {
-  const e = completo();
-  e.marcaTemDNA = false;
-  e.projeto.declaracoes = ["sem_material", "sem_hipotese", "sem_concorrentes"];
-  check("marca sem DNA bloqueia mesmo com declarações", pendencias(e).join() === "marca", pendencias(e));
-  const f = completo();
-  f.projeto.fontes = { concorrentes: ["x"] };
-  check("só concorrente, sem perfil/hashtag/termo, bloqueia fontes", pendencias(f).join() === "fontes", pendencias(f));
-  const d = completo();
-  d.projeto.objetivo = null;
-  d.projeto.declaracoes = [...DECL_TODAS];
-  check("objetivo ausente não é declarável", pendencias(d).join() === "objetivo", pendencias(d));
+  const v: EntradaProntidao = {
+    projeto: {
+      objetivo: null,
+      prazo: null,
+      escopo_fora: null,
+      cliente_nao_quer: null,
+      fontes: null,
+      declaracoes: null,
+      teto_usd: 20,
+      teto_aprovado_em: null,
+    },
+    materiais: 0,
+    hipoteses: 0,
+    marcaTemDNA: false,
+  };
+  const r = avaliarProntidao(v);
+  check("estudo vazio trava nos 4 bloqueantes", !r.pronto && r.pendentes === 4, r);
+  check("estudo vazio lista os 10 itens", r.itens.length === 10, r.itens.length);
 }
 
-// ── declaração libera só o seu item ───────────────────────
+// ── declaração: só vale para hipótese ─────────────────────
 {
-  const e = completo();
-  e.materiais = 0;
-  check("sem material e sem declarar bloqueia", pendencias(e).join() === "material", pendencias(e));
-  e.projeto.declaracoes = ["sem_material"];
+  const e = minimo();
+  e.hipoteses = 0;
+  e.projeto.declaracoes = ["sem_hipotese"];
   const r = avaliarProntidao(e);
-  check("declarar 'sem material' libera", r.pronto, r);
-  const item = r.itens.find((i) => i.id === "material");
-  check("item declarado fica marcado como declarado", item?.ok === true && item.declarado === true, item);
+  check("declarar 'sem hipótese' libera", r.pronto, r);
+  const item = r.itens.find((i) => i.id === "hipoteses");
+  check("hipótese declarada fica marcada como declarada", item?.ok === true && item.declarado === true, item);
 
-  const h = completo();
-  h.hipoteses = 0;
-  h.projeto.declaracoes = ["sem_material"];
-  check("declaração de material não libera hipótese", pendencias(h).join() === "hipoteses", pendencias(h));
+  const f = minimo();
+  f.projeto.declaracoes = ["sem_hipotese"];
+  const it2 = avaliarProntidao(f).itens.find((i) => i.id === "hipoteses");
+  check("hipótese escrita vence a declaração antiga", it2?.ok === true && it2.declarado === false, it2);
 
-  const c = completo();
-  c.projeto.fontes = { perfis_proprios: ["australiangold_br"] };
-  check("sem concorrente e sem declarar bloqueia", pendencias(c).join() === "concorrentes", pendencias(c));
-  c.projeto.declaracoes = ["sem_concorrentes"];
-  check("declarar 'sem concorrentes' libera", avaliarProntidao(c).pronto);
+  const g = minimo();
+  g.marcaTemDNA = false;
+  g.hipoteses = 0;
+  g.projeto.declaracoes = ["sem_hipotese", "sem_material", "sem_concorrentes"];
+  check("declarar não libera marca sem DNA nem outros itens", faltam(g).join() === "marca", faltam(g));
 }
 
-// ── preencher vence declarar (não aparece como declarado) ─
+// ── recomendado preenchido conta, em branco não ───────────
 {
-  const e = completo();
-  e.projeto.declaracoes = ["sem_material"];
-  const item = avaliarProntidao(e).itens.find((i) => i.id === "material");
-  check("material subido com declaração antiga não conta como declarado", item?.ok === true && item.declarado === false, item);
-}
-
-// ── texto só de espaço não preenche ───────────────────────
-{
-  const e = completo();
+  const e = minimo();
   e.projeto.escopo_fora = "   \n ";
-  e.projeto.cliente_nao_quer = "";
-  check("texto em branco não preenche", pendencias(e).join() === "fora_de_escopo,restricao_cliente", pendencias(e));
+  e.projeto.fontes = { perfis_proprios: ["  "], termos_busca: [""] };
+  const r = avaliarProntidao(e);
+  check("texto e fontes em branco não preenchem recomendados", r.recomendadosPendentes === 6, r.recomendadosPendentes);
+  e.projeto.fontes = { hashtags: ["bronzeadoperfeito"] };
+  e.materiais = 2;
+  const r2 = avaliarProntidao(e);
+  check("hashtag e material preenchem seus recomendados", r2.recomendadosPendentes === 4 && r2.pronto, r2.recomendadosPendentes);
 }
 
 // ── DNA da marca ──────────────────────────────────────────

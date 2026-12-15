@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Ear, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import SubmitButton from "@/components/listening/SubmitButton";
 import { criarProjeto } from "./actions";
 
 const STATUS: Record<string, string> = {
@@ -51,12 +52,12 @@ export default async function ListeningPage() {
             ))}
           </select>
           <input name="titulo" required placeholder="Ex.: Australian Gold, verão 26/27" className={FIELD} />
-          <button
-            type="submit"
-            className="rounded-full bg-purple text-white text-sm font-medium px-5 py-2.5 hover:opacity-90 transition-opacity"
+          <SubmitButton
+            pendente="Criando…"
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-purple text-white text-sm font-medium px-5 py-2.5 hover:opacity-90 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
           >
             Criar
-          </button>
+          </SubmitButton>
         </div>
       </form>
 
