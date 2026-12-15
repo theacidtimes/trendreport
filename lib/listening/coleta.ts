@@ -312,6 +312,9 @@ export function ehRelevante(texto: string | null, hashtags: string[] = []) {
   return RE_TEMA.test(`${texto ?? ""} ${hashtags.join(" ")}`);
 }
 
+/** @menções dentro de texto de terceiros viram "@usuário" (legenda, comentário). */
+export const anonimizarMencoes = (t: string) => t.replace(/@[\w.]+/g, "@usuário");
+
 export function itemTikTok(raw: RawTikTok, idioma: string, janelaDias: number, agora = Date.now()): ItemColeta | null {
   if (!raw.webVideoUrl || raw.isAd || raw.isSponsored) return null;
   // idioma conhecido e diferente do mercado: é viral gringo que a busca aberta traz
@@ -319,7 +322,7 @@ export function itemTikTok(raw: RawTikTok, idioma: string, janelaDias: number, a
   const quando = data(raw.createTimeISO);
   // O filtro de data do actor está desativado na origem (ver fetchTikTok).
   if (quando && (agora - new Date(quando).getTime()) / 86_400_000 > janelaDias) return null;
-  const texto = cortar(raw.text);
+  const texto = cortar(raw.text && anonimizarMencoes(raw.text));
   const hashtags = (raw.hashtags ?? []).map((h) => h.name).filter((n): n is string => !!n).slice(0, 30);
   return {
     fonte: "tiktok",
@@ -357,7 +360,7 @@ export type RawComentarioTikTok = {
  * avatar) nunca é lido, e @menções dentro do texto viram "@usuário".
  */
 export function itemComentarioTikTok(raw: RawComentarioTikTok): ItemColeta | null {
-  const texto = cortar((raw.text ?? "").replace(/@[\w.]+/g, "@usuário"), 600);
+  const texto = cortar(anonimizarMencoes(raw.text ?? ""), 600);
   // comentário de 1 palavra ("kkkk", "lindo") não é relato
   if (!texto || texto.length < 12) return null;
   const video = raw.videoWebUrl ?? raw.submittedVideoUrl ?? null;
@@ -415,7 +418,7 @@ export function itemReddit(raw: {
     papel: "busca",
     conta: null, // autor não é gravado
     url: raw.url,
-    texto: cortar(raw.title),
+    texto: cortar(raw.title && anonimizarMencoes(raw.title)),
     publicado_em: data(raw.createdAt),
     metricas: limpar({
       comunidade: raw.communityName,
