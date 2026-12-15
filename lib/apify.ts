@@ -110,7 +110,7 @@ export type ApifyRunInfo = {
 
 export type ApifyRunLog = ApifyRunInfo[];
 
-type ContextoColeta = {
+export type ContextoColeta = {
   fonte: SourceName;
   log?: ApifyRunLog;
   // Orçamento de espera deste run, quando menor que o padrão. Existe por causa
@@ -119,6 +119,10 @@ type ContextoColeta = {
   // report inteiro por 5min pra devolver nada. O TikTok, a lane mais lenta que
   // de fato entrega, fecha em ~2,5min — é esse o teto que faz sentido.
   orcamentoMs?: number;
+  // Teto de cobranca do run (US$), repassado a Apify como maxTotalChargeUsd.
+  // Usado pelo listening, que roda com orcamento aprovado por estudo. Sem isto
+  // o comportamento e o de sempre.
+  maxChargeUsd?: number;
 };
 
 /**
@@ -165,7 +169,7 @@ export function ehFalhaDeSaldo(httpStatus: number, corpo: string): boolean {
   return FRAGMENTOS_DE_SALDO.some((f) => t.includes(f));
 }
 
-async function runActor<T>(
+export async function runActor<T>(
   actorId: string,
   input: Record<string, unknown>,
   ctx?: ContextoColeta
@@ -186,7 +190,10 @@ async function runActor<T>(
   // 1) Dispara o run. waitForFinish=60 economiza uma volta inteira de poll:
   //    a maioria dos actors deste report termina dentro disso.
   const startRes = await fetch(
-    `${APIFY_BASE}/acts/${actorId}/runs?token=${token}&waitForFinish=${WAIT_FOR_FINISH_MAX}`,
+    `${APIFY_BASE}/acts/${actorId}/runs?token=${token}&waitForFinish=${WAIT_FOR_FINISH_MAX}` +
+      (ctx?.maxChargeUsd && ctx.maxChargeUsd > 0
+        ? `&maxTotalChargeUsd=${ctx.maxChargeUsd.toFixed(2)}`
+        : ""),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
