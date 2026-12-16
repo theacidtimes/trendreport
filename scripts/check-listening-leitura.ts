@@ -1,3 +1,5 @@
+import { idDoVideo, lerFotos } from "../lib/listening/midia";
+import { fecharSchema } from "../lib/listening/saidaEstruturada";
 import { conferir, montarCorpus, montarMetodo, type ItemBanco } from "../lib/listening/leitura";
 
 // Leitura do listening: o que se confere é a trava contra invenção e a
@@ -57,6 +59,7 @@ const lido = conferir(
       { titulo: "Sem prova", texto: "x", evidencias: ["C999"] },
       { titulo: "80% querem bronze", texto: "x", evidencias: [C[0]] },
       { titulo: "Sol caiu 30%", texto: "x", evidencias: [O] },
+      { titulo: "Interpretação com número", texto: "x", leitura: "90% vão comprar", evidencias: [C[0]] },
     ],
     hipoteses: [
       { indice: 1, veredito: "sustenta", sintese: "s", a_favor: [{ frase: "f", evidencias: C.slice(0, 3) }], contra: [] },
@@ -78,6 +81,7 @@ const lido = conferir(
 check("id inexistente é descartado", lido.resumo[0].evidencias.join() === C[0], lido.resumo);
 check("achado sem evidência válida cai", !lido.resumo.some((a) => a.titulo === "Sem prova"));
 check("percentual que não está na evidência derruba o achado", !lido.resumo.some((a) => a.titulo.startsWith("80%")));
+check("percentual na interpretação também derruba", !lido.resumo.some((a) => a.titulo === "Interpretação com número"));
 check("percentual escrito na evidência passa", lido.resumo.some((a) => a.titulo === "Sol caiu 30%"));
 check("veredito com 3 evidências se mantém", lido.hipoteses[0].veredito === "sustenta");
 check("veredito com 1 evidência repetida vira sem dado", lido.hipoteses[1].veredito === "sem_dado");
@@ -85,6 +89,12 @@ check("hipótese que a IA não respondeu fica sem dado", lido.hipoteses[2].vered
 check("expressão só passa se estiver escrita no item", lido.linguagem.length === 1, lido.linguagem);
 check("só viajam os itens citados", Object.keys(lido.evidencias).length < corpus.length && !!lido.evidencias[C[0]]);
 check("resposta vazia não quebra", conferir(null, corpus, [], metodo).resumo.length === 0);
+
+const fechado = fecharSchema({ type: "object", properties: { a: { type: "array", items: { type: "object", properties: {} } } } });
+check("schema fecha todos os objetos", JSON.stringify(fechado).split('"additionalProperties":false').length === 3, fechado);
+
+check("embed só de vídeo do TikTok", idDoVideo("https://www.tiktok.com/@x/video/7412345678901234567?q=1") === "7412345678901234567" && !idDoVideo("https://evil.com/@x/video/7412345678901234567") && !idDoVideo(null));
+check("foto sem crédito ou caminho é ignorada", lerFotos([{ caminho: "a", credito: "b" }, { caminho: "a" }, null]).length === 1);
 
 console.log(falhas === 0 ? "\nOK" : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);

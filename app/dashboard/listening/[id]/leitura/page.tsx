@@ -3,29 +3,28 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import LeituraView from "@/components/listening/LeituraView";
+import FotoUpload from "@/components/listening/FotoUpload";
+import { lerFotos, urlDaFoto } from "@/lib/listening/midia";
 import SubmitButton from "@/components/listening/SubmitButton";
 import type { Conteudo } from "@/lib/listening/leitura";
-import { pedirLeitura, publicarLeitura } from "../../actions";
+import { pedirLeitura, publicarLeitura, removerFoto } from "../../actions";
 
 const BTN =
   "inline-flex w-fit items-center gap-2 rounded-full bg-purple text-white text-sm font-medium px-5 py-2.5 hover:opacity-90 disabled:opacity-40";
 const BTN2 =
   "inline-flex w-fit items-center gap-2 rounded-full bg-surface-2 border border-border text-white text-sm font-medium px-4 py-2 hover:border-purple/50 disabled:opacity-60";
 
-export default async function LeituraPage(props: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ aba?: string }>;
-}) {
+export default async function LeituraPage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
-  const { aba } = await props.searchParams;
   const supabase = await createClient();
 
-  const { data: projeto } = await supabase.from("listening_projeto").select("titulo").eq("id", id).single();
+  const { data: projeto } = await supabase.from("listening_projeto").select("titulo, tenant_id, fotos, marca:marcas(nome)").eq("id", id).single();
   if (!projeto) notFound();
+  const fotos = lerFotos(projeto.fotos);
 
   const { data: ultimas } = await supabase
     .from("listening_leitura")
-    .select("id, status, erro, slug, publicada_em, pedida_em")
+    .select("id, status, erro, slug, publicada_em, pedida_em, concluida_em")
     .eq("projeto_id", id)
     .order("pedida_em", { ascending: false })
     .limit(10);
@@ -71,7 +70,39 @@ export default async function LeituraPage(props: {
         {ultima?.status === "falhou" && <p className="text-sm text-red-300">A última geração falhou: {ultima.erro}</p>}
       </header>
 
-      {corpo?.conteudo && <LeituraView c={corpo.conteudo as Conteudo} aba={aba} base={`/dashboard/listening/${id}/leitura`} />}
+      <section className="rounded-3xl bg-surface border border-border p-6 flex flex-col gap-3">
+        <h2 className="text-white font-medium">Fotos da entrega</h2>
+        <p className="text-sm text-muted">
+          A primeira é a capa; as outras abrem os capítulos, na ordem. Quem tiver o link do arquivo consegue ver a foto,
+          então não suba material confidencial.
+        </p>
+        {fotos.length > 0 && (
+          <ul className="flex flex-wrap gap-3">
+            {fotos.map((f, k) => (
+              <li key={f.caminho} className="w-32 flex flex-col gap-1">
+                <img src={urlDaFoto(f.caminho)} alt="" className="h-24 w-32 rounded-xl object-cover" />
+                <span className="text-xs text-muted truncate">{k === 0 ? "Capa · " : ""}{f.credito}</span>
+                <form action={removerFoto.bind(null, id, f.caminho)}>
+                  <SubmitButton pendente="Removendo…" className="text-xs text-muted underline">
+                    Remover
+                  </SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+        {projeto.tenant_id && <FotoUpload projetoId={id} tenantId={projeto.tenant_id} />}
+      </section>
+
+      {corpo?.conteudo && pronta && (
+        <LeituraView
+          c={corpo.conteudo as Conteudo}
+          marca={(projeto.marca as unknown as { nome: string } | null)?.nome ?? ""}
+          titulo={projeto.titulo}
+          data={pronta.concluida_em}
+          fotos={fotos}
+        />
+      )}
     </main>
   );
 }

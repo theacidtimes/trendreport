@@ -1,5 +1,6 @@
 "use server";
 
+import { lerFotos } from "@/lib/listening/midia";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -448,5 +449,37 @@ export async function publicarLeitura(id: string, leituraId: string, publicar: b
     .eq("projeto_id", id)
     .eq("status", "pronta");
   if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/listening/${id}/leitura`);
+}
+
+// ── Fotos da entrega ────────────────────────────────────────────────────────
+
+export async function registrarFoto(id: string, foto: { caminho: string; credito: string }): Promise<void> {
+  const { supabase } = await sessao();
+  const { data: p } = await supabase.from("listening_projeto").select("tenant_id, fotos").eq("id", id).single();
+  const credito = foto.credito.trim().slice(0, 200);
+  if (!p?.tenant_id || !foto.caminho.startsWith(`${p.tenant_id}/${id}/`)) {
+    throw new Error("Caminho de arquivo inválido para este estudo.");
+  }
+  if (!credito) throw new Error("Informe o crédito da foto.");
+  const { error } = await supabase
+    .from("listening_projeto")
+    .update({ fotos: [...lerFotos(p.fotos), { caminho: foto.caminho, credito }] })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/listening/${id}/leitura`);
+}
+
+export async function removerFoto(id: string, caminho: string): Promise<void> {
+  const { supabase } = await sessao();
+  const { data: p } = await supabase.from("listening_projeto").select("fotos").eq("id", id).single();
+  const fotos = lerFotos(p?.fotos);
+  if (!fotos.some((f) => f.caminho === caminho)) return;
+  const { error } = await supabase
+    .from("listening_projeto")
+    .update({ fotos: fotos.filter((f) => f.caminho !== caminho) })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  await supabase.storage.from("listening-fotos").remove([caminho]);
   revalidatePath(`/dashboard/listening/${id}/leitura`);
 }

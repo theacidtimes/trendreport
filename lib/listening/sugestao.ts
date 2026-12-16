@@ -1,3 +1,4 @@
+import { fecharSchema, lerResposta } from "./saidaEstruturada";
 import Anthropic from "@anthropic-ai/sdk";
 import { normalizarLista } from "./prontidao";
 
@@ -80,10 +81,7 @@ export function normalizarSugestao(raw: unknown): Sugestao {
   };
 }
 
-const TOOL: Anthropic.Tool = {
-  name: "sugerir_estudo",
-  description: "Propõe os campos de um estudo de listening a partir do material do cliente.",
-  input_schema: {
+const SCHEMA = fecharSchema({
     type: "object",
     properties: {
       resumos: {
@@ -115,11 +113,10 @@ const TOOL: Anthropic.Tool = {
       },
     },
     required: ["resumos", "escopo_dentro", "escopo_fora", "cliente_nao_quer", "concorrentes", "termos_busca", "hipoteses"],
-  },
-};
+});
 
 const SYSTEM = `Você ajuda uma planner de agência a abrir um estudo de social listening sobre uma marca.
-Leia o material do cliente e preencha a ferramenta.
+Leia o material do cliente e preencha os campos pedidos.
 
 Regras:
 - Use só o que o material diz. Campo que o material não cobre volta vazio (string vazia ou lista vazia). Nunca complete com o que "costuma ser".
@@ -158,22 +155,22 @@ export async function lerMaterialComIA(
       (ctx.objetivo ? `Objetivo do estudo: ${ctx.objetivo}\n` : "") +
       (ctx.produto ? `Produto (DNA da marca): ${ctx.produto}\n` : "") +
       (ctx.tom ? `Tom (DNA da marca): ${ctx.tom}\n` : "") +
-      "\nPreencha a ferramenta com base nos arquivos acima.",
+      "\nPreencha os campos com base nos arquivos acima.",
   });
 
-  const res = await client().messages.create({
-    model: MODELO_LEITURA,
-    max_tokens: 4000,
-    system: SYSTEM,
-    tools: [TOOL],
-    tool_choice: { type: "tool", name: TOOL.name },
-    messages: [{ role: "user", content }],
-  });
+  const res = await client()
+    .messages.stream({
+      model: MODELO_LEITURA,
+      // o raciocínio do modelo conta no max_tokens; effort medium cabe no tempo da página
+      max_tokens: 32_000,
+      system: SYSTEM,
+      output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
+      messages: [{ role: "user", content }],
+    })
+    .finalMessage();
 
-  const bloco = res.content.find((c) => c.type === "tool_use");
-  if (!bloco || bloco.type !== "tool_use") throw new Error("A IA não devolveu a leitura do material.");
   return {
-    sugestao: normalizarSugestao(bloco.input),
+    sugestao: normalizarSugestao(lerResposta(res)),
     tokensIn: res.usage.input_tokens,
     tokensOut: res.usage.output_tokens,
   };
