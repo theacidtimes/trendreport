@@ -1,3 +1,4 @@
+import { fecharSchema } from "../lib/listening/saidaEstruturada";
 import { conferir, montarCorpus, montarMetodo, type ItemBanco } from "../lib/listening/leitura";
 
 // Leitura do listening: o que se confere é a trava contra invenção e a
@@ -85,6 +86,9 @@ check("hipótese que a IA não respondeu fica sem dado", lido.hipoteses[2].vered
 check("expressão só passa se estiver escrita no item", lido.linguagem.length === 1, lido.linguagem);
 check("só viajam os itens citados", Object.keys(lido.evidencias).length < corpus.length && !!lido.evidencias[C[0]]);
 check("resposta vazia não quebra", conferir(null, corpus, [], metodo).resumo.length === 0);
+
+const fechado = fecharSchema({ type: "object", properties: { a: { type: "array", items: { type: "object", properties: {} } } } });
+check("schema fecha todos os objetos", JSON.stringify(fechado).split('"additionalProperties":false').length === 3, fechado);
 
 console.log(falhas === 0 ? "\nOK" : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);

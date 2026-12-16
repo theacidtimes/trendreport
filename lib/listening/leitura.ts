@@ -12,6 +12,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { anonimizarMencoes, ehRelevante } from "./coleta";
+import { fecharSchema, lerResposta } from "./saidaEstruturada";
 
 export const MODELO_LEITURA_ESTUDO = "claude-sonnet-5-5";
 
@@ -263,10 +264,7 @@ const LADO = {
   items: { type: "object", properties: { frase: { type: "string" }, evidencias: evid }, required: ["frase", "evidencias"] },
 } as const;
 
-const TOOL = {
-  name: "entregar_leitura",
-  description: "Entrega a leitura do estudo de listening, com evidência por id.",
-  input_schema: {
+const SCHEMA = fecharSchema({
     type: "object",
     properties: {
       resumo: { ...ACHADOS, description: "Até 5 achados principais. O título é a conclusão, não o tema." },
@@ -298,8 +296,7 @@ const TOOL = {
       lacunas: { type: "array", items: { type: "string" }, description: "O que a amostra não permite responder." },
     },
     required: ["resumo", "hipoteses", "publico", "linguagem", "formatos", "lacunas"],
-  },
-} as unknown as Anthropic.Tool;
+});
 
 const SYSTEM = `Você escreve a leitura de um estudo de social listening para o planejamento de uma agência.
 
@@ -338,22 +335,19 @@ export async function gerarComIA(p: PedidoLeitura): Promise<{ raw: unknown; toke
 
   const stream = new Anthropic().messages.stream({
     model: MODELO_LEITURA_ESTUDO,
-    max_tokens: 16_000,
+    // o raciocínio do modelo conta no max_tokens
+    max_tokens: 64_000,
     system: SYSTEM,
-    tools: [TOOL],
-    tool_choice: { type: "tool", name: TOOL.name },
+    output_config: { format: { type: "json_schema", schema: SCHEMA } },
     messages: [
       {
         role: "user",
         content:
           `Marca: ${p.marca}\n${p.contexto}\n\nHipóteses:\n${hips || "(estudo exploratório, sem hipótese)"}\n\n` +
-          `<itens>\n${p.corpus.map(linha).join("\n")}\n</itens>\n\nEntregue a leitura pela ferramenta.`,
+          `<itens>\n${p.corpus.map(linha).join("\n")}\n</itens>\n\nEntregue a leitura no formato pedido.`,
       },
     ],
   });
   const res = await stream.finalMessage();
-  if (res.stop_reason === "max_tokens") throw new Error("A leitura passou do tamanho máximo e veio cortada.");
-  const bloco = res.content.find((c) => c.type === "tool_use");
-  if (!bloco || bloco.type !== "tool_use") throw new Error("A IA não devolveu a leitura.");
-  return { raw: bloco.input, tokensIn: res.usage.input_tokens, tokensOut: res.usage.output_tokens };
+  return { raw: lerResposta(res), tokensIn: res.usage.input_tokens, tokensOut: res.usage.output_tokens };
 }

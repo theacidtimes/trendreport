@@ -2,6 +2,8 @@
 // confere e grava. O app só escreve a linha 'na_fila'.
 import { conferir, gerarComIA, montarCorpus, montarMetodo, MODELO_LEITURA_ESTUDO, type ItemBanco } from "./leitura";
 
+import { custoAnthropic, registrarCustos } from "../custos";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SupabaseLike = any;
 
@@ -28,7 +30,7 @@ export async function executarLeitura(supabase: SupabaseLike, id: string): Promi
   try {
     const { data: projeto, error } = await supabase
       .from("listening_projeto")
-      .select("titulo, escopo_dentro, escopo_fora, cliente_nao_quer, marca:marcas(nome)")
+      .select("titulo, tenant_id, marca_id, escopo_dentro, escopo_fora, cliente_nao_quer, marca:marcas(nome)")
       .eq("id", pedido.projeto_id)
       .single();
     if (error || !projeto) return falhar("Estudo não encontrado.");
@@ -77,6 +79,23 @@ export async function executarLeitura(supabase: SupabaseLike, id: string): Promi
 
     const hips = hipoteses ?? [];
     const res = await gerarComIA({ marca: projeto.marca?.nome ?? projeto.titulo, contexto, hipoteses: hips, corpus });
+    // registrado antes da conferência: a chamada é paga mesmo se a leitura for descartada
+    const custo = custoAnthropic(MODELO_LEITURA_ESTUDO, { input_tokens: res.tokensIn, output_tokens: res.tokensOut });
+    if (custo !== null) {
+      await registrarCustos(supabase, [
+        {
+          tenantId: projeto.tenant_id,
+          marcaId: projeto.marca_id,
+          origem: "listening",
+          provedor: "anthropic",
+          detalhe: MODELO_LEITURA_ESTUDO,
+          ref: `listening_leitura:${id}`,
+          custoUsd: custo,
+          tokensIn: res.tokensIn,
+          tokensOut: res.tokensOut,
+        },
+      ]);
+    }
     const conteudo = conferir(res.raw, corpus, hips, metodo);
     if (!conteudo.resumo.length) return falhar("A leitura veio sem nenhum achado com evidência válida.");
 
