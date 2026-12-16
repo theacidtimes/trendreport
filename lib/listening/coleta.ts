@@ -313,7 +313,7 @@ export function ehRelevante(texto: string | null, hashtags: string[] = []) {
 }
 
 /** @menções dentro de texto de terceiros viram "@usuário" (legenda, comentário). */
-export const anonimizarMencoes = (t: string) => t.replace(/@[\w.]+/g, "@usuário");
+export const anonimizarMencoes = (t: string) => t.replace(/@[\p{L}\p{N}_.]+/gu, "@usuário");
 
 export function itemTikTok(raw: RawTikTok, idioma: string, janelaDias: number, agora = Date.now()): ItemColeta | null {
   if (!raw.webVideoUrl || raw.isAd || raw.isSponsored) return null;
