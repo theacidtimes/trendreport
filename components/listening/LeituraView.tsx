@@ -91,34 +91,35 @@ const Figura = ({ foto }: { foto?: Foto }) =>
     </figure>
   ) : null;
 
-/** Até 2 vídeos por achado, sem repetir na página (o set é compartilhado). */
-function escolherVideos(ids: string[], c: Conteudo, usados: Set<string>): string[] {
-  const out: string[] = [];
+/** Até 6 vídeos por achado, sem repetir entre achados (o set é compartilhado). */
+function escolherVideos(ids: string[], c: Conteudo, usados: Set<string>): ItemCorpus[] {
+  const out: ItemCorpus[] = [];
   for (const i of ids) {
-    const v = idDoVideo(c.evidencias[i]?.url);
+    const item = c.evidencias[i];
+    const v = idDoVideo(item?.url);
     if (!v || usados.has(v)) continue;
     usados.add(v);
-    out.push(v);
-    if (out.length === 2) break;
+    out.push(item);
+    if (out.length === 6) break;
   }
   return out;
 }
 
-const Videos = ({ ids }: { ids: string[] }) =>
-  ids.length ? (
-    <div className={s.videos}>
-      {ids.map((v) => (
-        <iframe
-          key={v}
-          // o mesmo player que o oEmbed do TikTok devolve
-          src={`https://www.tiktok.com/player/v1/${v}?music_info=1&description=1&rel=0`}
-          title="Vídeo do TikTok citado na leitura"
-          loading="lazy"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
-          allowFullScreen
-        />
+// Capa com link: o player embutido do TikTok não toca fora do app.
+const Capas = ({ videos }: { videos: ItemCorpus[] }) =>
+  videos.length ? (
+    <ul className={s.capas}>
+      {videos.map((v) => (
+        <li key={v.url}>
+          <a href={v.url!} target="_blank" rel="noopener noreferrer" aria-label="Ver vídeo no TikTok">
+            {/* o conteúdo atrás aparece se a capa não carregar */}
+            <span>Ver no TikTok</span>
+            <img src={`/api/capa?v=${encodeURIComponent(v.url!)}`} alt="" loading="lazy" referrerPolicy="no-referrer" />
+          </a>
+          {v.views != null && <small>{v.views.toLocaleString("pt-BR", { notation: "compact" })} views</small>}
+        </li>
       ))}
-    </div>
+    </ul>
   ) : null;
 
 function Achados({ lista, c, usados }: { lista: Conteudo["resumo"]; c: Conteudo; usados: Set<string> }) {
@@ -129,7 +130,7 @@ function Achados({ lista, c, usados }: { lista: Conteudo["resumo"]; c: Conteudo;
           <h3 className={s.titulo}>{a.titulo}</h3>
           <p className={s.fato}>{a.texto}</p>
           <Interpretacao texto={a.leitura} />
-          <Videos ids={escolherVideos(a.evidencias, c, usados)} />
+          <Capas videos={escolherVideos(a.evidencias, c, usados)} />
           <Fontes ids={a.evidencias} c={c} />
         </article>
       ))}
@@ -165,6 +166,9 @@ export default function LeituraView({
 }) {
   const m = c.metodo;
   const usados = new Set<string>();
+  const acervo = (c.acervo ?? Object.values(c.evidencias))
+    .filter((i) => idDoVideo(i.url) && i.tipo === "video")
+    .sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
   // a primeira foto é a capa; as outras abrem os capítulos, na ordem
   const [capa, ...demais] = fotos;
   const periodo = m.de && m.ate ? `publicados entre ${dataBR(m.de)} e ${dataBR(m.ate)}` : null;
@@ -178,6 +182,7 @@ export default function LeituraView({
     { id: "fala", nome: "Como se fala", tem: c.linguagem.length > 0 },
     { id: "formatos", nome: "Formatos", tem: c.formatos.length > 0 },
     { id: "hipoteses", nome: "Hipóteses", tem: c.hipoteses.length > 0 },
+    { id: "videos", nome: "Vídeos", tem: acervo.length > 0 },
     { id: "metodo", nome: "Método", tem: true },
   ].filter((x) => x.tem);
   const cabeca = (id: string) => {
@@ -324,6 +329,20 @@ export default function LeituraView({
                 <Argumentos nome="Contra" lado={h.contra} c={c} />
               </article>
             ))}
+          </section>
+        )}
+
+        {acervo.length > 0 && (
+          <section id="videos" className={s.capitulo}>
+            {cabeca("videos")}
+            <p>{acervo.length} vídeos, do mais visto para o menos visto. Cada capa abre no TikTok.</p>
+            <Capas videos={acervo.slice(0, 24)} />
+            {acervo.length > 24 && (
+              <details className={s.fontes}>
+                <summary>Ver os outros {acervo.length - 24}</summary>
+                <Capas videos={acervo.slice(24)} />
+              </details>
+            )}
           </section>
         )}
 

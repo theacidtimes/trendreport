@@ -75,6 +75,8 @@ export type Conteudo = {
   metodo: Metodo;
   /** só os itens citados: o que a página precisa para mostrar a evidência. */
   evidencias: Record<string, ItemCorpus>;
+  /** todos os vídeos lidos, citados ou não (leituras antigas não têm). */
+  acervo?: ItemCorpus[];
 };
 
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
@@ -252,6 +254,7 @@ export function conferir(
     formatos,
     lacunas: (Array.isArray(r.lacunas) ? r.lacunas : []).map((x) => corta(x, 300)).filter(Boolean).slice(0, 8),
     metodo,
+    acervo: corpus.filter((x) => x.tipo === "video"),
     evidencias: Object.fromEntries([...usados].map((i) => [i, porId.get(i)!])),
   };
 }
