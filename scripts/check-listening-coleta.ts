@@ -11,8 +11,7 @@ import {
   videosParaComentarios,
   perfisDoEstudo,
   termosDoDNA,
-  termosDoEstudo,
-} from "../lib/listening/coleta";
+  termosDoEstudo, anonimizarMencoes } from "../lib/listening/coleta";
 
 // Coleta do listening (15/12/2026): plano, teto e privacidade.
 //
@@ -130,6 +129,7 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
   check("comentário entra com url do vídeo e texto", c?.url === "https://t/v1" && c.metricas.tipo === "comentario", c);
   check("comentário não grava conta nem autor", c !== null && c.conta === null && !JSON.stringify(c).includes("autora") && !JSON.stringify(c).includes("123"), c);
   check("@menção dentro do texto é anonimizada", c !== null && !c.texto!.includes("maria_silva") && c.texto!.includes("@usuário"), c?.texto);
+  check("anonimizar duas vezes não estraga o marcador", anonimizarMencoes(anonimizarMencoes("oi @joão.silva")) === "oi @usuário");
   check("comentário de uma palavra é descartado", itemComentarioTikTok({ text: "kkkkk", videoWebUrl: "https://t/v1" }) === null);
   check("comentário sem vídeo é descartado", itemComentarioTikTok({ text: "isso aconteceu comigo ontem na praia" }) === null);
 
