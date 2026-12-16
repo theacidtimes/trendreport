@@ -58,6 +58,7 @@ const lido = conferir(
       { titulo: "Sem prova", texto: "x", evidencias: ["C999"] },
       { titulo: "80% querem bronze", texto: "x", evidencias: [C[0]] },
       { titulo: "Sol caiu 30%", texto: "x", evidencias: [O] },
+      { titulo: "Interpretação com número", texto: "x", leitura: "90% vão comprar", evidencias: [C[0]] },
     ],
     hipoteses: [
       { indice: 1, veredito: "sustenta", sintese: "s", a_favor: [{ frase: "f", evidencias: C.slice(0, 3) }], contra: [] },
@@ -79,6 +80,7 @@ const lido = conferir(
 check("id inexistente é descartado", lido.resumo[0].evidencias.join() === C[0], lido.resumo);
 check("achado sem evidência válida cai", !lido.resumo.some((a) => a.titulo === "Sem prova"));
 check("percentual que não está na evidência derruba o achado", !lido.resumo.some((a) => a.titulo.startsWith("80%")));
+check("percentual na interpretação também derruba", !lido.resumo.some((a) => a.titulo === "Interpretação com número"));
 check("percentual escrito na evidência passa", lido.resumo.some((a) => a.titulo === "Sol caiu 30%"));
 check("veredito com 3 evidências se mantém", lido.hipoteses[0].veredito === "sustenta");
 check("veredito com 1 evidência repetida vira sem dado", lido.hipoteses[1].veredito === "sem_dado");

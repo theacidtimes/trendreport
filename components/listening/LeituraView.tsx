@@ -1,16 +1,15 @@
-import Link from "next/link";
-import type { Conteudo, ItemCorpus, TipoItem, Veredito } from "@/lib/listening/leitura";
+import { Bodoni_Moda, Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
+import type { Conteudo, ItemCorpus, Lado, TipoItem, Veredito } from "@/lib/listening/leitura";
+import Logo from "@/components/Logo";
+import s from "./editorial.module.css";
 
-// O site da entrega: cinco abas, navegação por ?aba= (funciona no link público
-// sem JavaScript). A evidência nunca mostra o @ de quem postou.
+// O site da entrega, no padrão editorial: capa com a tese, mapa da história,
+// capítulos, fato separado da leitura (com interruptor) e cartões de números.
+// Tudo funciona sem JavaScript. A evidência nunca mostra o @ de quem postou.
 
-export const ABAS = [
-  { id: "leitura", nome: "Leitura" },
-  { id: "publico", nome: "Público" },
-  { id: "formatos", nome: "Formatos" },
-  { id: "hipoteses", nome: "Hipóteses" },
-  { id: "metodo", nome: "Método" },
-] as const;
+const serif = Bodoni_Moda({ subsets: ["latin"], style: ["normal", "italic"], variable: "--f-serif" });
+const corpo = Hanken_Grotesk({ subsets: ["latin"], variable: "--f-body" });
+const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "600"], variable: "--f-mono" });
 
 const NOME_TIPO: Record<TipoItem, string> = {
   video: "Vídeo do TikTok",
@@ -19,14 +18,21 @@ const NOME_TIPO: Record<TipoItem, string> = {
   post: "Post",
   forum: "Fórum",
 };
-const VEREDITO: Record<Veredito, { nome: string; cor: string }> = {
-  sustenta: { nome: "Sustenta", cor: "text-lime border-lime/40" },
-  nao_sustenta: { nome: "Não sustenta", cor: "text-red-300 border-red-400/40" },
-  sem_dado: { nome: "Sem dado suficiente", cor: "text-muted border-border" },
+const PLURAL: Record<TipoItem, string> = {
+  video: "Vídeos do TikTok",
+  comentario: "Comentários",
+  noticia: "Notícias",
+  post: "Posts",
+  forum: "Fóruns",
 };
-const CARD = "rounded-3xl bg-surface border border-border p-6 flex flex-col gap-3";
-const dataBR = (d: string | null) => (d ? d.split("-").reverse().join("/") : null);
+const VEREDITO: Record<Veredito, string> = {
+  sustenta: "Sustenta",
+  nao_sustenta: "Não sustenta",
+  sem_dado: "Sem dado suficiente",
+};
+const dataBR = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : null);
 const numero = (v: number) => v.toLocaleString("pt-BR");
+const curto = (v: number) => new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 }).format(v);
 
 function Evidencia({ item }: { item: ItemCorpus }) {
   const meta = [
@@ -36,14 +42,14 @@ function Evidencia({ item }: { item: ItemCorpus }) {
     item.curtidas !== undefined ? `${numero(item.curtidas)} curtidas` : null,
   ].filter(Boolean);
   return (
-    <li className="rounded-xl bg-surface-2 border border-border px-3.5 py-2.5 flex flex-col gap-1">
-      <p className="text-sm text-white/90 break-words">{item.texto}</p>
-      <p className="text-xs text-muted">
+    <li>
+      <p>{item.texto}</p>
+      <p className={s.nota}>
         {meta.join(" · ")}
         {item.url && /^https?:\/\//.test(item.url) && (
           <>
             {" · "}
-            <a href={item.url} target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
+            <a href={item.url} target="_blank" rel="noopener noreferrer">
               abrir origem
             </a>
           </>
@@ -53,15 +59,13 @@ function Evidencia({ item }: { item: ItemCorpus }) {
   );
 }
 
-function Evidencias({ ids, c }: { ids: string[]; c: Conteudo }) {
+function Fontes({ ids, c }: { ids: string[]; c: Conteudo }) {
   const itens = ids.map((i) => c.evidencias[i]).filter(Boolean);
   if (!itens.length) return null;
   return (
-    <details>
-      <summary className="cursor-pointer text-xs text-purple">
-        {itens.length === 1 ? "1 evidência" : `${itens.length} evidências`}
-      </summary>
-      <ul className="mt-2 flex flex-col gap-2">
+    <details className={s.fontes}>
+      <summary>{itens.length === 1 ? "1 fonte" : `${itens.length} fontes`}</summary>
+      <ul>
         {itens.map((i) => (
           <Evidencia key={i.id} item={i} />
         ))}
@@ -70,134 +74,234 @@ function Evidencias({ ids, c }: { ids: string[]; c: Conteudo }) {
   );
 }
 
-function Achados({ lista, c, vazio }: { lista: Conteudo["resumo"]; c: Conteudo; vazio: string }) {
-  if (!lista.length) return <p className="text-muted text-sm">{vazio}</p>;
+const Interpretacao = ({ texto }: { texto?: string }) =>
+  texto ? (
+    <p className={s.interp}>
+      <span className={s.rotulo}>Leitura</span>
+      {texto}
+    </p>
+  ) : null;
+
+function Achados({ lista, c }: { lista: Conteudo["resumo"]; c: Conteudo }) {
   return (
     <>
       {lista.map((a, k) => (
-        <section key={k} className={CARD}>
-          <h2 className="text-white font-medium text-lg leading-snug">{a.titulo}</h2>
-          <p className="text-sm text-muted leading-relaxed">{a.texto}</p>
-          <Evidencias ids={a.evidencias} c={c} />
-        </section>
+        <article key={k} className={s.bloco}>
+          <h3 className={s.titulo}>{a.titulo}</h3>
+          <p className={s.fato}>{a.texto}</p>
+          <Interpretacao texto={a.leitura} />
+          <Fontes ids={a.evidencias} c={c} />
+        </article>
       ))}
     </>
   );
 }
 
-export default function LeituraView({ c, aba, base }: { c: Conteudo; aba?: string; base: string }) {
-  const atual = ABAS.find((a) => a.id === aba)?.id ?? "leitura";
+const Argumentos = ({ nome, lado, c }: { nome: string; lado: Lado[]; c: Conteudo }) => (
+  <div className={s.lado}>
+    <h4>{nome}</h4>
+    {lado.length === 0 && <div className={s.nota}>Nada na amostra.</div>}
+    {lado.map((l, i) => (
+      <div key={i}>
+        <p className={s.fato}>{l.frase}</p>
+        <Fontes ids={l.evidencias} c={c} />
+      </div>
+    ))}
+  </div>
+);
+
+export default function LeituraView({
+  c,
+  marca,
+  titulo,
+  data,
+}: {
+  c: Conteudo;
+  marca: string;
+  titulo: string;
+  data: string | null;
+}) {
   const m = c.metodo;
+  const periodo = m.de && m.ate ? `publicados entre ${dataBR(m.de)} e ${dataBR(m.ate)}` : null;
+  // a tese da capa é o primeiro achado, com a última palavra em destaque
+  const tese = (c.resumo[0]?.titulo ?? titulo).replace(/\.$/, "");
+  const corte = tese.lastIndexOf(" ");
+
+  const capitulos = [
+    { id: "achados", nome: "Achados", tem: c.resumo.length > 0 },
+    { id: "publico", nome: "Público", tem: c.publico.length > 0 },
+    { id: "fala", nome: "Como se fala", tem: c.linguagem.length > 0 },
+    { id: "formatos", nome: "Formatos", tem: c.formatos.length > 0 },
+    { id: "hipoteses", nome: "Hipóteses", tem: c.hipoteses.length > 0 },
+    { id: "metodo", nome: "Método", tem: true },
+  ].filter((x) => x.tem);
+  const cabeca = (id: string) => {
+    const k = capitulos.findIndex((x) => x.id === id);
+    return (
+      <h2 className={s.numero}>
+        {String(k + 1).padStart(2, "0")} · {capitulos[k].nome}
+      </h2>
+    );
+  };
+  const tem = (id: string) => capitulos.some((x) => x.id === id);
+
   return (
-    <div className="flex flex-col gap-6">
-      <nav className="flex flex-wrap gap-2" aria-label="Seções do estudo">
-        {ABAS.map((a) => (
-          <Link
-            key={a.id}
-            href={`${base}?aba=${a.id}`}
-            aria-current={atual === a.id ? "page" : undefined}
-            className={`rounded-full px-4 py-2 text-sm font-medium border transition-colors ${
-              atual === a.id ? "bg-purple border-purple text-white" : "bg-surface-2 border-border text-muted hover:text-white"
-            }`}
-          >
-            {a.nome}
-          </Link>
-        ))}
-      </nav>
+    <div className={`${s.ed} ${serif.variable} ${corpo.variable} ${mono.variable}`}>
+      <header className={s.topo}>
+        <span className={s.logo}>
+          <Logo size="sm" />
+        </span>
+        <span className={s.marca}>{marca}</span>
+        <input type="checkbox" id="sem-leitura" className={s.interruptor} aria-label="Esconder a nossa leitura" />
+        <label htmlFor="sem-leitura" className={s.botao}>
+          <span className={s.ligado}>Leitura: ligada</span>
+          <span className={s.desligado}>Leitura: desligada</span>
+        </label>
+        <details className={s.indice}>
+          <summary className={s.botao}>Índice</summary>
+          <ol>
+            {capitulos.map((x) => (
+              <li key={x.id}>
+                <a href={`#${x.id}`}>{x.nome}</a>
+              </li>
+            ))}
+          </ol>
+        </details>
+      </header>
 
-      <p className="text-xs text-muted">
-        Primeiro retrato, a partir de {numero(m.lidos)} itens
-        {m.de && m.ate ? ` publicados entre ${dataBR(m.de)} e ${dataBR(m.ate)}` : ""}. Amostra, não medida do total.
-      </p>
+      <div className={s.folha}>
+        <section className={s.capa}>
+          <p className={s.olho}>Listening{data ? ` · ${dataBR(data)}` : ""}</p>
+          <h1 className={s.tese}>
+            {corte > 0 ? (
+              <>
+                {tese.slice(0, corte)} <em>{tese.slice(corte + 1)}</em>.
+              </>
+            ) : (
+              tese
+            )}
+          </h1>
+          <p className={s.sub}>{titulo}</p>
+          <p className={s.meta}>
+            {capitulos.length} capítulos · {numero(m.lidos)} itens lidos
+          </p>
+        </section>
 
-      {atual === "leitura" && <Achados lista={c.resumo} c={c} vazio="Sem achados com evidência." />}
+        <nav className={s.mapa} aria-label="Mapa da história">
+          <p className={s.olho}>Mapa da história</p>
+          <ol>
+            {capitulos.map((x) => (
+              <li key={x.id}>
+                <a href={`#${x.id}`}>{x.nome}</a>
+              </li>
+            ))}
+          </ol>
+          <dl className={s.legenda}>
+            <div>
+              <dt>Observado</dt>
+              <dd>Texto corrente. “Fontes” abre os itens que mostram aquilo.</dd>
+            </div>
+            <div className={s.interp} style={{ marginTop: 0, padding: "14px 0", borderBottom: 0, fontSize: 16 }}>
+              <dt>Leitura</dt>
+              <dd>Nossa interpretação, em itálico. O botão no topo liga e desliga.</dd>
+            </div>
+          </dl>
+        </nav>
 
-      {atual === "publico" && (
-        <>
-          <Achados lista={c.publico} c={c} vazio="A amostra não permitiu descrever o público." />
-          {c.linguagem.length > 0 && (
-            <section className={CARD}>
-              <h2 className="text-white font-medium text-lg">Como se fala</h2>
-              <ul className="flex flex-col gap-3">
-                {c.linguagem.map((l) => (
-                  <li key={l.expressao} className="flex flex-col gap-1">
-                    <span className="text-white">“{l.expressao}”</span>
-                    <Evidencias ids={l.evidencias} c={c} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
-      )}
+        <div className={s.cartoes}>
+          {m.totais.map((t) => (
+            <div key={t.tipo} className={s.cartao}>
+              <p className={s.olho}>{PLURAL[t.tipo]}</p>
+              <span className={s.grande}>{numero(t.itens)}</span>
+              <p className={s.nota}>
+                {t.tipo === "video" && m.somas?.views
+                  ? `${curto(m.somas.views)} de views somadas na amostra.`
+                  : t.tipo === "comentario" && m.somas?.curtidas
+                    ? `${curto(m.somas.curtidas)} de curtidas somadas na amostra.`
+                    : "Na amostra lida."}
+              </p>
+            </div>
+          ))}
+        </div>
+        <p className={s.meta}>
+          Primeiro retrato{periodo ? `, com itens ${periodo}` : ""}. Amostra, não medida do total.
+        </p>
 
-      {atual === "formatos" && <Achados lista={c.formatos} c={c} vazio="A amostra não permitiu comparar formatos." />}
-
-      {atual === "hipoteses" &&
-        (c.hipoteses.length === 0 ? (
-          <p className="text-muted text-sm">Estudo exploratório: não havia hipótese registrada antes da coleta.</p>
-        ) : (
-          c.hipoteses.map((h, k) => (
-            <section key={k} className={CARD}>
-              <span className={`w-fit rounded-full border px-3 py-1 text-xs font-medium ${VEREDITO[h.veredito].cor}`}>
-                {VEREDITO[h.veredito].nome}
-              </span>
-              <h2 className="text-white font-medium text-lg leading-snug">{h.texto}</h2>
-              {h.sintese && <p className="text-sm text-muted leading-relaxed">{h.sintese}</p>}
-              {(
-                [
-                  ["A favor", h.a_favor],
-                  ["Contra", h.contra],
-                ] as const
-              ).map(([nome, lado]) => (
-                <div key={nome} className="flex flex-col gap-2">
-                  <h3 className="text-xs uppercase tracking-[0.12em] text-muted font-medium">{nome}</h3>
-                  {lado.length === 0 && <p className="text-sm text-muted">Nada na amostra.</p>}
-                  {lado.map((l, i) => (
-                    <div key={i} className="flex flex-col gap-1">
-                      <p className="text-sm text-white">{l.frase}</p>
-                      <Evidencias ids={l.evidencias} c={c} />
-                    </div>
-                  ))}
+        {tem("achados") && (
+          <section id="achados" className={s.capitulo}>
+            {cabeca("achados")}
+            <Achados lista={c.resumo} c={c} />
+          </section>
+        )}
+        {tem("publico") && (
+          <section id="publico" className={s.capitulo}>
+            {cabeca("publico")}
+            <Achados lista={c.publico} c={c} />
+          </section>
+        )}
+        {tem("fala") && (
+          <section id="fala" className={s.capitulo}>
+            {cabeca("fala")}
+            <h3 className={s.titulo}>Nas palavras de quem comenta.</h3>
+            <div className={s.fala}>
+              {c.linguagem.map((l) => (
+                <div key={l.expressao} className={s.cartao}>
+                  <p className={s.aspas}>“{l.expressao}”</p>
+                  <Fontes ids={l.evidencias} c={c} />
                 </div>
               ))}
-            </section>
-          ))
-        ))}
-
-      {atual === "metodo" && (
-        <>
-          <section className={CARD}>
-            <h2 className="text-white font-medium text-lg">O que foi lido</h2>
-            <ul className="text-sm text-muted flex flex-col gap-1">
-              {m.totais.map((t) => (
-                <li key={t.tipo}>
-                  {NOME_TIPO[t.tipo]}: <span className="text-white tabular-nums">{numero(t.itens)}</span>
-                </li>
-              ))}
-            </ul>
+            </div>
           </section>
+        )}
+        {tem("formatos") && (
+          <section id="formatos" className={s.capitulo}>
+            {cabeca("formatos")}
+            <Achados lista={c.formatos} c={c} />
+          </section>
+        )}
+        {tem("hipoteses") && (
+          <section id="hipoteses" className={s.capitulo}>
+            {cabeca("hipoteses")}
+            {c.hipoteses.map((h, k) => (
+              <article key={k} className={s.bloco}>
+                <span className={`${s.selo} ${s[h.veredito] ?? ""}`}>{VEREDITO[h.veredito]}</span>
+                <h3 className={s.titulo} style={{ marginTop: 14 }}>
+                  {h.texto}
+                </h3>
+                <Interpretacao texto={h.sintese} />
+                <Argumentos nome="A favor" lado={h.a_favor} c={c} />
+                <Argumentos nome="Contra" lado={h.contra} c={c} />
+              </article>
+            ))}
+          </section>
+        )}
+
+        <section id="metodo" className={s.capitulo}>
+          {cabeca("metodo")}
+          <h3 className={s.titulo}>Até onde dá para confiar.</h3>
           {(
             [
-              ["O que falhou na coleta", m.falhas],
+              ["Limites", m.limites],
               ["O que a amostra não responde", c.lacunas],
-              ["Até onde dá para confiar", m.limites],
+              ["O que falhou na coleta", m.falhas],
             ] as const
           ).map(
-            ([titulo, lista]) =>
+            ([nome, lista]) =>
               lista.length > 0 && (
-                <section key={titulo} className={CARD}>
-                  <h2 className="text-white font-medium text-lg">{titulo}</h2>
-                  <ul className="list-disc pl-5 text-sm text-muted flex flex-col gap-1">
+                <div key={nome}>
+                  <p className={s.sobre}>{nome}</p>
+                  <ul className={s.lista}>
                     {lista.map((x) => (
                       <li key={x}>{x}</li>
                     ))}
                   </ul>
-                </section>
+                </div>
               )
           )}
-        </>
-      )}
+        </section>
+
+        <footer className={`${s.rodape} ${s.nota}`}>cccaramelo · {marca}</footer>
+      </div>
     </div>
   );
 }

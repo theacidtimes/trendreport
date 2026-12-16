@@ -42,7 +42,8 @@ export type ItemCorpus = {
   comentarios?: number;
 };
 
-export type Achado = { titulo: string; texto: string; evidencias: string[] };
+/** texto = o que os itens mostram; leitura = o que isso sugere (interpretação). */
+export type Achado = { titulo: string; texto: string; leitura: string; evidencias: string[] };
 export type Veredito = "sustenta" | "nao_sustenta" | "sem_dado";
 export type Lado = { frase: string; evidencias: string[] };
 export type LeituraHipotese = {
@@ -58,6 +59,8 @@ export type Metodo = {
   de: string | null;
   ate: string | null;
   lidos: number;
+  /** somas da própria amostra, contadas pelo código. */
+  somas: { views: number; curtidas: number };
   falhas: string[];
   limites: string[];
 };
@@ -150,6 +153,10 @@ export function montarMetodo(
     de: datas[0] ?? null,
     ate: datas[datas.length - 1] ?? null,
     lidos: corpus.length,
+    somas: {
+      views: corpus.reduce((t, i) => t + (i.views ?? 0), 0),
+      curtidas: corpus.filter((i) => i.tipo === "comentario").reduce((t, i) => t + (i.curtidas ?? 0), 0),
+    },
     falhas,
     limites,
   };
@@ -186,11 +193,12 @@ export function conferir(
     for (const o of objetos(v)) {
       const titulo = corta(o.titulo, 160);
       const texto = corta(o.texto, 700);
+      const leitura = corta(o.leitura, 500);
       const evidencias = ids(o.evidencias);
       if (!titulo || !texto || !evidencias.length) continue;
-      if (percentualInventado(`${titulo} ${texto}`, evidencias)) continue;
+      if (percentualInventado(`${titulo} ${texto} ${leitura}`, evidencias)) continue;
       evidencias.forEach((i) => usados.add(i));
-      out.push({ titulo, texto, evidencias });
+      out.push({ titulo, texto, leitura, evidencias });
       if (out.length === max) break;
     }
     return out;
@@ -255,8 +263,13 @@ const ACHADOS = {
   type: "array",
   items: {
     type: "object",
-    properties: { titulo: { type: "string" }, texto: { type: "string" }, evidencias: evid },
-    required: ["titulo", "texto", "evidencias"],
+    properties: {
+      titulo: { type: "string" },
+      texto: { type: "string", description: "Só o que os itens mostram, sem interpretar." },
+      leitura: { type: "string", description: "O que isso sugere. Uma ou duas frases, sem recomendar ação." },
+      evidencias: evid,
+    },
+    required: ["titulo", "texto", "leitura", "evidencias"],
   },
 } as const;
 const LADO = {
@@ -304,7 +317,7 @@ Regras:
 - Use só o que está nos itens. Cada achado cita os ids que o mostram. Sem item, não há achado.
 - Título é a conclusão em uma frase, em tom tentativo quando a amostra é fina ("Há sinais de...").
 - Nenhum número, percentual ou tendência temporal que não esteja escrito nos itens. Não diga "a maioria" nem "cresceu".
-- Separe o que foi observado do que é interpretação ("isso sugere").
+- Separe o observado da interpretação: em "texto" só o que está nos itens; em "leitura", o que isso sugere.
 - Veredito por hipótese: "sustenta" ou "nao_sustenta" só quando há vários itens diretos daquele lado; senão "sem_dado". Procure o contraditório com o mesmo empenho.
 - Piada, comentário sobre a aparência de alguém ou sobre o vídeo em si não é evidência sobre o assunto.
 - Nunca identifique pessoa: sem nome, @ ou descrição física.

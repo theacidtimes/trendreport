@@ -12,20 +12,16 @@ const BTN =
 const BTN2 =
   "inline-flex w-fit items-center gap-2 rounded-full bg-surface-2 border border-border text-white text-sm font-medium px-4 py-2 hover:border-purple/50 disabled:opacity-60";
 
-export default async function LeituraPage(props: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ aba?: string }>;
-}) {
+export default async function LeituraPage(props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
-  const { aba } = await props.searchParams;
   const supabase = await createClient();
 
-  const { data: projeto } = await supabase.from("listening_projeto").select("titulo").eq("id", id).single();
+  const { data: projeto } = await supabase.from("listening_projeto").select("titulo, marca:marcas(nome)").eq("id", id).single();
   if (!projeto) notFound();
 
   const { data: ultimas } = await supabase
     .from("listening_leitura")
-    .select("id, status, erro, slug, publicada_em, pedida_em")
+    .select("id, status, erro, slug, publicada_em, pedida_em, concluida_em")
     .eq("projeto_id", id)
     .order("pedida_em", { ascending: false })
     .limit(10);
@@ -71,7 +67,14 @@ export default async function LeituraPage(props: {
         {ultima?.status === "falhou" && <p className="text-sm text-red-300">A última geração falhou: {ultima.erro}</p>}
       </header>
 
-      {corpo?.conteudo && <LeituraView c={corpo.conteudo as Conteudo} aba={aba} base={`/dashboard/listening/${id}/leitura`} />}
+      {corpo?.conteudo && pronta && (
+        <LeituraView
+          c={corpo.conteudo as Conteudo}
+          marca={(projeto.marca as unknown as { nome: string } | null)?.nome ?? ""}
+          titulo={projeto.titulo}
+          data={pronta.concluida_em}
+        />
+      )}
     </main>
   );
 }
