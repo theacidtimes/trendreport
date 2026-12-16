@@ -470,6 +470,16 @@ export default async function ProjetoListeningPage(props: {
           </section>
 
           <section className={CARD}>
+            <h2 className="text-white font-medium">Leitura</h2>
+            <p className="text-muted text-sm">
+              A leitura por hipótese e o link para o cliente, a partir do que já foi coletado.
+            </p>
+            <Link href={`/dashboard/listening/${id}/leitura`} className={BTN}>
+              Ver leitura
+            </Link>
+          </section>
+
+          <section className={CARD}>
             <h2 className="text-white font-medium">Coleta</h2>
             {plano.tarefas.length === 0 ? (
               <p className="text-muted text-sm">
@@ -560,9 +570,7 @@ export default async function ProjetoListeningPage(props: {
                 })}
               </ul>
             )}
-            <p className="text-muted text-xs leading-relaxed">
-              Depois da coleta vêm a leitura (veredito das hipóteses) e o site de entrega: ainda não existem nesta versão.
-            </p>
+            
           </section>
         </>
       )}
