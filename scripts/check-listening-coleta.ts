@@ -115,6 +115,15 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
   check("item sem url é descartado", itemNews({ title: "x" }) === null && itemReddit({ title: "x" }) === null);
 }
 
+// ── legenda de vídeo e Reddit também não expõem @ ──
+{
+  const agora = Date.parse("2026-12-15T00:00:00Z");
+  const v = itemTikTok({ webVideoUrl: "https://t/9", text: "Cadê o sol? Me sigam no insta:@biaben e @outra.pessoa", textLanguage: "pt", createTimeISO: "2026-12-01T00:00:00Z" }, "pt", 180, agora);
+  check("legenda de vídeo anonimiza @menções", v !== null && !v.texto!.includes("biaben") && !v.texto!.includes("outra.pessoa") && v.texto!.includes("@usuário"), v?.texto);
+  const r = itemReddit({ title: "alguém conhece u/foo ou @bar?", url: "https://r/1" });
+  check("título do Reddit anonimiza @menções", r !== null && !r.texto!.includes("@bar"), r?.texto);
+}
+
 // ── comentários do TikTok ──
 {
   const c = itemComentarioTikTok({ text: "Eu odeio a sensação melecada, @maria_silva me indicou outro", createTimeISO: "2026-12-10T10:00:00Z", diggCount: 12, replyCommentTotal: 2, videoWebUrl: "https://t/v1", uniqueId: "autora", uid: "123" } as never);
