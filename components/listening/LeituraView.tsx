@@ -1,7 +1,7 @@
 import { Bodoni_Moda, Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import type { Conteudo, ItemCorpus, Lado, TipoItem, Veredito } from "@/lib/listening/leitura";
 import Logo from "@/components/Logo";
-import { idDoVideo, urlDaFoto, type Foto } from "@/lib/listening/midia";
+import { capaDoVideo, urlDaFoto, type Foto } from "@/lib/listening/midia";
 import s from "./editorial.module.css";
 
 // O site da entrega, no padrão editorial: capa com a tese, mapa da história,
@@ -13,14 +13,14 @@ const corpo = Hanken_Grotesk({ subsets: ["latin"], variable: "--f-body" });
 const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "600"], variable: "--f-mono" });
 
 const NOME_TIPO: Record<TipoItem, string> = {
-  video: "Vídeo do TikTok",
+  video: "Vídeo",
   comentario: "Comentário",
   noticia: "Notícia",
   post: "Post",
   forum: "Fórum",
 };
 const PLURAL: Record<TipoItem, string> = {
-  video: "Vídeos do TikTok",
+  video: "Vídeos",
   comentario: "Comentários",
   noticia: "Notícias",
   post: "Posts",
@@ -96,7 +96,7 @@ function escolherVideos(ids: string[], c: Conteudo, usados: Set<string>): ItemCo
   const out: ItemCorpus[] = [];
   for (const i of ids) {
     const item = c.evidencias[i];
-    const v = idDoVideo(item?.url);
+    const v = capaDoVideo(item?.url)?.chave;
     if (!v || usados.has(v)) continue;
     usados.add(v);
     out.push(item);
@@ -109,16 +109,19 @@ function escolherVideos(ids: string[], c: Conteudo, usados: Set<string>): ItemCo
 const Capas = ({ videos }: { videos: ItemCorpus[] }) =>
   videos.length ? (
     <ul className={s.capas}>
-      {videos.map((v) => (
-        <li key={v.url}>
-          <a href={v.url!} target="_blank" rel="noopener noreferrer" aria-label="Ver vídeo no TikTok">
-            {/* o conteúdo atrás aparece se a capa não carregar */}
-            <span>Ver no TikTok</span>
-            <img src={`/api/capa?v=${encodeURIComponent(v.url!)}`} alt="" loading="lazy" referrerPolicy="no-referrer" />
-          </a>
-          {v.views != null && <small>{v.views.toLocaleString("pt-BR", { notation: "compact" })} views</small>}
-        </li>
-      ))}
+      {videos.map((v) => {
+        const capa = capaDoVideo(v.url)!;
+        return (
+          <li key={v.url}>
+            <a href={v.url!} data-rede={capa.rede} target="_blank" rel="noopener noreferrer" aria-label={`Ver vídeo no ${capa.rede}`}>
+              {/* o conteúdo atrás aparece se a capa não carregar */}
+              <span>Ver no {capa.rede}</span>
+              <img src={capa.src} alt="" loading="lazy" referrerPolicy="no-referrer" />
+            </a>
+            {v.views != null && <small>{v.views.toLocaleString("pt-BR", { notation: "compact" })} views</small>}
+          </li>
+        );
+      })}
     </ul>
   ) : null;
 
@@ -167,7 +170,7 @@ export default function LeituraView({
   const m = c.metodo;
   const usados = new Set<string>();
   const acervo = (c.acervo ?? Object.values(c.evidencias))
-    .filter((i) => idDoVideo(i.url) && i.tipo === "video")
+    .filter((i) => capaDoVideo(i.url) && i.tipo === "video")
     .sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
   // a primeira foto é a capa; as outras abrem os capítulos, na ordem
   const [capa, ...demais] = fotos;
@@ -335,7 +338,7 @@ export default function LeituraView({
         {acervo.length > 0 && (
           <section id="videos" className={s.capitulo}>
             {cabeca("videos")}
-            <p>{acervo.length} vídeos, do mais visto para o menos visto. Cada capa abre no TikTok.</p>
+            <p>{acervo.length} vídeos, do mais visto para o menos visto. Cada capa abre o vídeo na rede de origem.</p>
             <Capas videos={acervo.slice(0, 24)} />
             {acervo.length > 24 && (
               <details className={s.fontes}>

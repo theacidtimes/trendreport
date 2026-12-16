@@ -23,6 +23,9 @@ import {
   USD_POR_RUN,
   cabeNoTeto,
   itemComentarioTikTok,
+  itemComentarioYouTube,
+  itemYouTube,
+  VIDEOS_COM_COMENTARIO_YOUTUBE,
   itemInstagram,
   itemNews,
   itemReddit,
@@ -30,6 +33,8 @@ import {
   type ItemColeta,
   type Plano,
   type RawComentarioTikTok,
+  type RawComentarioYouTube,
+  type RawYouTube,
   type RawInstagram,
   type RawTikTok,
   type Tarefa,
@@ -42,6 +47,8 @@ type SupabaseLike = any;
 // Janela de conteúdo que interessa a um estudo de marca. O trend report olha
 // 7 dias; o listening olha o semestre.
 const JANELA_DIAS_TIKTOK = 180;
+// vídeo de YouTube envelhece mais devagar, e o estudo compara com verões anteriores
+const JANELA_DIAS_YOUTUBE = 730;
 const LOTE_INSERT = 200;
 
 export type EntradaLog = {
@@ -114,6 +121,26 @@ async function executarTarefa(
       { fonte: "tiktok", log, maxChargeUsd }
     );
     return raw.map(itemComentarioTikTok).filter((i): i is ItemColeta => !!i);
+  }
+
+  if (t.fonte === "youtube") {
+    const raw = await runActor<RawYouTube>(
+      "streamers~youtube-scraper",
+      { searchQueries: t.entradas, maxResults: t.limite, maxResultsShorts: 0, maxResultStreams: 0 },
+      { fonte: "youtube", log, maxChargeUsd }
+    );
+    return raw.map((r) => itemYouTube(r, JANELA_DIAS_YOUTUBE)).filter((i): i is ItemColeta => !!i);
+  }
+
+  if (t.fonte === "youtube_comentarios") {
+    const videos = videosParaComentarios(anteriores, VIDEOS_COM_COMENTARIO_YOUTUBE, "youtube");
+    if (!videos.length) return [];
+    const raw = await runActor<RawComentarioYouTube>(
+      "streamers~youtube-comments-scraper",
+      { startUrls: videos.map((url) => ({ url })), maxComments: t.limite },
+      { fonte: "youtube", log, maxChargeUsd }
+    );
+    return raw.map(itemComentarioYouTube).filter((i): i is ItemColeta => !!i);
   }
 
   if (t.fonte === "news") {

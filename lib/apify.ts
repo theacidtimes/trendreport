@@ -1548,7 +1548,7 @@ export async function fetchRedditTema(
   }
 }
 
-export type SourceName = "instagram" | "tiktok" | "twitter" | "news" | "reddit";
+export type SourceName = "instagram" | "tiktok" | "twitter" | "news" | "reddit" | "youtube";
 
 // As 5 fontes rodam em paralelo (Promise.all), então não têm uma ordem fixa
 // de conclusão — o onProgress é chamado assim que CADA UMA termina (sucesso

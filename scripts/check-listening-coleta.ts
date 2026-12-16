@@ -3,6 +3,9 @@ import {
   cabeNoTeto,
   ehHandle,
   itemComentarioTikTok,
+  itemComentarioYouTube,
+  itemYouTube,
+  dataYouTube,
   itemInstagram,
   itemNews,
   itemReddit,
@@ -62,7 +65,7 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
 {
   const fontes = { perfis_proprios: ["australiangold"], concorrentes: ["bioderma"], termos_busca: ["bronzeado", "autobronzeador"], hashtags: ["bronze"] };
   const folgado = montarPlano({ fontes, termosDNA: [], tetoUsd: 100 });
-  check("plano folgado tem as 5 tarefas (inclui comentários) e não é reduzido", folgado.tarefas.length === 5 && !folgado.reduzido, folgado);
+  check("plano folgado tem as 7 tarefas (inclui comentários) e não é reduzido", folgado.tarefas.length === 7 && !folgado.reduzido, folgado);
   check("estimativa é a soma das tarefas", Math.abs(folgado.estimativaUsd - folgado.tarefas.reduce((a, t) => a + t.estimativaUsd, 0)) < 0.05, folgado);
 
   for (const teto of [20, 3, 1.1, 0.8, 0.5, 0.2]) {
@@ -76,7 +79,7 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
   const vazio = montarPlano({ fontes: {}, termosDNA: [], tetoUsd: 20 });
   check("sem fonte e sem DNA não há tarefa", vazio.tarefas.length === 0, vazio);
   const soDNA = montarPlano({ fontes: {}, termosDNA: ["Australian Gold"], tetoUsd: 20 });
-  check("sem fontes usa o DNA (tiktok, comentários, news, reddit)", soDNA.tarefas.map((t) => t.fonte).join() === "tiktok,tiktok_comentarios,news,reddit", soDNA);
+  check("sem fontes usa o DNA (tiktok, comentários, news, reddit)", soDNA.tarefas.map((t) => t.fonte).join() === "tiktok,tiktok_comentarios,youtube,youtube_comentarios,news,reddit", soDNA);
 
   const muitos = Object.fromEntries([["perfis_proprios", Array.from({ length: 60 }, (_, i) => `conta${i + 10}`)]]);
   const grande = montarPlano({ fontes: muitos, termosDNA: [], tetoUsd: 500 });
@@ -147,6 +150,20 @@ check("nome de marca (com espaço ou maiúscula) não é handle", !ehHandle("sol
   check("comentários vêm dos relevantes e mais comentados, não do viral irrelevante", escolhidos.join() === "https://t/a,https://t/c", escolhidos);
   check("respeita o máximo de vídeos", videosParaComentarios(itens, 1).length === 1);
   check("sem vídeo elegível não há o que coletar", videosParaComentarios([]).length === 0);
+}
+
+// ── YouTube ──
+{
+  const agora = Date.parse("2026-12-16T00:00:00Z");
+  check("data relativa vira data", dataYouTube("2 weeks ago", agora)?.startsWith("2026-12-02") === true);
+  check("data ISO é mantida", dataYouTube("2026-11-21", agora)?.startsWith("2026-11-21") === true);
+  const v = itemYouTube({ url: "https://www.youtube.com/watch?v=abcdefghijk", title: "Autobronzeador com @fulana", date: "1 month ago", viewCount: 900, channelName: "Canal de Alguém" } as never, 730, agora);
+  check("vídeo do YouTube não grava canal nem @", v !== null && !JSON.stringify(v).match(/Canal|fulana|channel/), v);
+  check("vídeo velho demais é descartado", itemYouTube({ url: "u", title: "bronze", date: "3 years ago" }, 730, agora) === null);
+  check("item de erro é descartado", itemYouTube({ error: "NO_RESULTS", url: "u", title: "x" }, 730, agora) === null);
+  const c = itemComentarioYouTube({ comment: "@maria usei e manchou o joelho todo", pageUrl: "https://y/1", voteCount: 3, author: "@autora" } as never);
+  check("comentário do YouTube não grava autor", c !== null && !JSON.stringify(c).match(/autora|maria/), c);
+  check("comentários do YouTube saem só de vídeo do YouTube", videosParaComentarios([v!], 10, "youtube").length === 1 && videosParaComentarios([v!], 10, "tiktok").length === 0);
 }
 
 console.log(falhas === 0 ? "\nOK" : `\n${falhas} FALHA(S)`);

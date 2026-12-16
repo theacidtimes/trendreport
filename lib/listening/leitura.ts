@@ -95,7 +95,7 @@ export function montarCorpus(itens: ItemBanco[]): ItemCorpus[] {
     if (!texto) continue;
     const m = i.metricas ?? {};
     const comentario = m.tipo === "comentario";
-    const video = i.fonte === "tiktok" && !comentario;
+    const video = (i.fonte === "tiktok" || i.fonte === "youtube") && !comentario;
     const chave = video ? `v:${i.url}` : `${i.fonte}:${i.url}:${texto.toLowerCase()}`;
     if (vistos.has(chave)) continue;
     vistos.add(chave);
