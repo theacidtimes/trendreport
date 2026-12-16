@@ -1,6 +1,7 @@
 import { Bodoni_Moda, Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import type { Conteudo, ItemCorpus, Lado, TipoItem, Veredito } from "@/lib/listening/leitura";
 import Logo from "@/components/Logo";
+import { idDoVideo, urlDaFoto, type Foto } from "@/lib/listening/midia";
 import s from "./editorial.module.css";
 
 // O site da entrega, no padrão editorial: capa com a tese, mapa da história,
@@ -82,7 +83,45 @@ const Interpretacao = ({ texto }: { texto?: string }) =>
     </p>
   ) : null;
 
-function Achados({ lista, c }: { lista: Conteudo["resumo"]; c: Conteudo }) {
+const Figura = ({ foto }: { foto?: Foto }) =>
+  foto ? (
+    <figure className={s.foto}>
+      <img src={urlDaFoto(foto.caminho)} alt="" loading="lazy" />
+      <figcaption>{foto.credito}</figcaption>
+    </figure>
+  ) : null;
+
+/** Até 2 vídeos por achado, sem repetir na página (o set é compartilhado). */
+function escolherVideos(ids: string[], c: Conteudo, usados: Set<string>): string[] {
+  const out: string[] = [];
+  for (const i of ids) {
+    const v = idDoVideo(c.evidencias[i]?.url);
+    if (!v || usados.has(v)) continue;
+    usados.add(v);
+    out.push(v);
+    if (out.length === 2) break;
+  }
+  return out;
+}
+
+const Videos = ({ ids }: { ids: string[] }) =>
+  ids.length ? (
+    <div className={s.videos}>
+      {ids.map((v) => (
+        <iframe
+          key={v}
+          // o mesmo player que o oEmbed do TikTok devolve
+          src={`https://www.tiktok.com/player/v1/${v}?music_info=1&description=1&rel=0`}
+          title="Vídeo do TikTok citado na leitura"
+          loading="lazy"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
+          allowFullScreen
+        />
+      ))}
+    </div>
+  ) : null;
+
+function Achados({ lista, c, usados }: { lista: Conteudo["resumo"]; c: Conteudo; usados: Set<string> }) {
   return (
     <>
       {lista.map((a, k) => (
@@ -90,6 +129,7 @@ function Achados({ lista, c }: { lista: Conteudo["resumo"]; c: Conteudo }) {
           <h3 className={s.titulo}>{a.titulo}</h3>
           <p className={s.fato}>{a.texto}</p>
           <Interpretacao texto={a.leitura} />
+          <Videos ids={escolherVideos(a.evidencias, c, usados)} />
           <Fontes ids={a.evidencias} c={c} />
         </article>
       ))}
@@ -115,13 +155,18 @@ export default function LeituraView({
   marca,
   titulo,
   data,
+  fotos = [],
 }: {
   c: Conteudo;
   marca: string;
   titulo: string;
   data: string | null;
+  fotos?: Foto[];
 }) {
   const m = c.metodo;
+  const usados = new Set<string>();
+  // a primeira foto é a capa; as outras abrem os capítulos, na ordem
+  const [capa, ...demais] = fotos;
   const periodo = m.de && m.ate ? `publicados entre ${dataBR(m.de)} e ${dataBR(m.ate)}` : null;
   // a tese da capa é o primeiro achado, com a última palavra em destaque
   const tese = (c.resumo[0]?.titulo ?? titulo).replace(/\.$/, "");
@@ -185,6 +230,7 @@ export default function LeituraView({
           <p className={s.meta}>
             {capitulos.length} capítulos · {numero(m.lidos)} itens lidos
           </p>
+          <Figura foto={capa} />
         </section>
 
         <nav className={s.mapa} aria-label="Mapa da história">
@@ -230,18 +276,21 @@ export default function LeituraView({
         {tem("achados") && (
           <section id="achados" className={s.capitulo}>
             {cabeca("achados")}
-            <Achados lista={c.resumo} c={c} />
+            <Figura foto={demais[0]} />
+            <Achados lista={c.resumo} c={c} usados={usados} />
           </section>
         )}
         {tem("publico") && (
           <section id="publico" className={s.capitulo}>
             {cabeca("publico")}
-            <Achados lista={c.publico} c={c} />
+            <Figura foto={demais[1]} />
+            <Achados lista={c.publico} c={c} usados={usados} />
           </section>
         )}
         {tem("fala") && (
           <section id="fala" className={s.capitulo}>
             {cabeca("fala")}
+            <Figura foto={demais[2]} />
             <h3 className={s.titulo}>Nas palavras de quem comenta.</h3>
             <div className={s.fala}>
               {c.linguagem.map((l) => (
@@ -256,12 +305,14 @@ export default function LeituraView({
         {tem("formatos") && (
           <section id="formatos" className={s.capitulo}>
             {cabeca("formatos")}
-            <Achados lista={c.formatos} c={c} />
+            <Figura foto={demais[3]} />
+            <Achados lista={c.formatos} c={c} usados={usados} />
           </section>
         )}
         {tem("hipoteses") && (
           <section id="hipoteses" className={s.capitulo}>
             {cabeca("hipoteses")}
+            <Figura foto={demais[4]} />
             {c.hipoteses.map((h, k) => (
               <article key={k} className={s.bloco}>
                 <span className={`${s.selo} ${s[h.veredito] ?? ""}`}>{VEREDITO[h.veredito]}</span>
@@ -275,6 +326,10 @@ export default function LeituraView({
             ))}
           </section>
         )}
+
+        {demais.slice(5).map((f) => (
+          <Figura key={f.caminho} foto={f} />
+        ))}
 
         <section id="metodo" className={s.capitulo}>
           {cabeca("metodo")}

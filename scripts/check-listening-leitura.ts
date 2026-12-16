@@ -1,3 +1,4 @@
+import { idDoVideo, lerFotos } from "../lib/listening/midia";
 import { fecharSchema } from "../lib/listening/saidaEstruturada";
 import { conferir, montarCorpus, montarMetodo, type ItemBanco } from "../lib/listening/leitura";
 
@@ -91,6 +92,9 @@ check("resposta vazia não quebra", conferir(null, corpus, [], metodo).resumo.le
 
 const fechado = fecharSchema({ type: "object", properties: { a: { type: "array", items: { type: "object", properties: {} } } } });
 check("schema fecha todos os objetos", JSON.stringify(fechado).split('"additionalProperties":false').length === 3, fechado);
+
+check("embed só de vídeo do TikTok", idDoVideo("https://www.tiktok.com/@x/video/7412345678901234567?q=1") === "7412345678901234567" && !idDoVideo("https://evil.com/@x/video/7412345678901234567") && !idDoVideo(null));
+check("foto sem crédito ou caminho é ignorada", lerFotos([{ caminho: "a", credito: "b" }, { caminho: "a" }, null]).length === 1);
 
 console.log(falhas === 0 ? "\nOK" : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);
