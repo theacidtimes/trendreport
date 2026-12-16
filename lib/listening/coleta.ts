@@ -13,9 +13,9 @@ import { inputRedditTema, termosRedditTema } from "../apify";
 import type { Fontes } from "./prontidao";
 
 export type Papel = "proprio" | "concorrente" | "creator" | "busca";
-export type FonteColeta = "instagram" | "tiktok" | "news" | "reddit";
-/** Tarefa de comentários: os itens que ela grava são fonte "tiktok" com metricas.tipo = "comentario". */
-export type FonteTarefa = FonteColeta | "tiktok_comentarios";
+export type FonteColeta = "instagram" | "tiktok" | "youtube" | "news" | "reddit";
+/** Tarefas de comentários: os itens que elas gravam são da rede de origem, com metricas.tipo = "comentario". */
+export type FonteTarefa = FonteColeta | "tiktok_comentarios" | "youtube_comentarios";
 
 // ESTIMATIVAS, não preço de tabela. Servem para (a) mostrar à planner quanto a
 // rodada deve custar antes de aprovar e (b) encolher o plano quando passa do
@@ -40,6 +40,13 @@ export const COMENTARIOS_POR_VIDEO = 25;
 export const MIN_COMENTARIOS_VIDEO = 10; // vídeo com menos que isso não rende conversa
 export const JANELA_DIAS_NEWS = 120;
 const MIN_POR_ENTRADA = 5;
+// YouTube: preços da página dos actors (16/12/2026), arredondados para cima.
+export const USD_POR_VIDEO_YOUTUBE = 0.004;
+export const USD_POR_COMENTARIO_YOUTUBE = 0.0015;
+export const VIDEOS_POR_BUSCA_YOUTUBE = 10;
+export const MAX_BUSCAS_YOUTUBE = 6;
+export const VIDEOS_COM_COMENTARIO_YOUTUBE = 10;
+export const COMENTARIOS_POR_VIDEO_YOUTUBE = 40;
 
 export type Tarefa = {
   fonte: FonteTarefa;
@@ -117,6 +124,12 @@ export function estimarInstagram(perfis: number, porPerfil: number) {
 export function estimarTikTok(buscas: number, porBusca: number) {
   return buscas ? USD_POR_RUN + buscas * porBusca * USD_POR_VIDEO_TIKTOK : 0;
 }
+export function estimarYouTube(buscas: number, porBusca: number) {
+  return buscas ? USD_POR_RUN + buscas * porBusca * USD_POR_VIDEO_YOUTUBE : 0;
+}
+export function estimarComentariosYouTube(videos: number, porVideo: number) {
+  return videos ? USD_POR_RUN + videos * porVideo * USD_POR_COMENTARIO_YOUTUBE : 0;
+}
 export function estimarNews(consultas: number) {
   return consultas * (USD_POR_RUN + USD_POR_CONSULTA_NEWS);
 }
@@ -138,6 +151,8 @@ export function montarPlano(args: { fontes: Fontes; termosDNA: string[]; tetoUsd
   const perfis = Object.keys(papeis).slice(0, MAX_PERFIS);
   const { termos, hashtags } = termosDoEstudo(fontes, termosDNA);
   const buscasTikTok = [...hashtags, ...termos].slice(0, MAX_BUSCAS_TIKTOK);
+  // no YouTube a busca é por frase: hashtag traz pouco
+  const buscasYouTube = termos.slice(0, MAX_BUSCAS_YOUTUBE);
   const consultasNews = termos.slice(0, MAX_CONSULTAS_NEWS);
   const termosReddit = termosRedditTema({ social: termos, news: [], adjacent: [] }).slice(0, MAX_TERMOS_REDDIT);
 
@@ -170,6 +185,22 @@ export function montarPlano(args: { fontes: Fontes; termosDNA: string[]; tetoUsd
       estimativaUsd: estimarComentarios(VIDEOS_COM_COMENTARIO, COMENTARIOS_POR_VIDEO),
     });
   }
+  if (buscasYouTube.length) {
+    tarefas.push({
+      fonte: "youtube",
+      rotulo: "YouTube: termos",
+      entradas: buscasYouTube,
+      limite: VIDEOS_POR_BUSCA_YOUTUBE,
+      estimativaUsd: estimarYouTube(buscasYouTube.length, VIDEOS_POR_BUSCA_YOUTUBE),
+    });
+    tarefas.push({
+      fonte: "youtube_comentarios",
+      rotulo: "YouTube: comentários dos vídeos mais comentados",
+      entradas: [`até ${VIDEOS_COM_COMENTARIO_YOUTUBE} vídeos relevantes da busca acima`],
+      limite: COMENTARIOS_POR_VIDEO_YOUTUBE,
+      estimativaUsd: estimarComentariosYouTube(VIDEOS_COM_COMENTARIO_YOUTUBE, COMENTARIOS_POR_VIDEO_YOUTUBE),
+    });
+  }
   if (consultasNews.length) {
     tarefas.push({
       fonte: "news",
@@ -196,23 +227,24 @@ export function montarPlano(args: { fontes: Fontes; termosDNA: string[]; tetoUsd
   // 1) Encolhe o variável (posts e vídeos por entrada) até caber.
   if (soma(tarefas) > teto) {
     reduzido = true;
-    const variaveis = tarefas.filter((t) => t.fonte === "instagram" || t.fonte === "tiktok");
+    const PRECO: Partial<Record<FonteTarefa, [number, (n: number, l: number) => number]>> = {
+      instagram: [USD_POR_POST_INSTAGRAM, estimarInstagram],
+      tiktok: [USD_POR_VIDEO_TIKTOK, estimarTikTok],
+      youtube: [USD_POR_VIDEO_YOUTUBE, estimarYouTube],
+    };
+    const variaveis = tarefas.filter((t) => PRECO[t.fonte]);
     const fixo = soma(tarefas.filter((t) => !variaveis.includes(t))) + variaveis.length * USD_POR_RUN;
-    const preco = (t: Tarefa) => (t.fonte === "instagram" ? USD_POR_POST_INSTAGRAM : USD_POR_VIDEO_TIKTOK);
-    const cheio = variaveis.reduce((a, t) => a + t.entradas.length * t.limite * preco(t), 0);
+    const cheio = variaveis.reduce((a, t) => a + t.entradas.length * t.limite * PRECO[t.fonte]![0], 0);
     if (cheio > 0 && teto > fixo) {
       const f = Math.min(1, (teto - fixo) / cheio);
       for (const t of variaveis) {
         t.limite = Math.max(MIN_POR_ENTRADA, Math.floor(t.limite * f));
-        t.estimativaUsd =
-          t.fonte === "instagram"
-            ? estimarInstagram(t.entradas.length, t.limite)
-            : estimarTikTok(t.entradas.length, t.limite);
+        t.estimativaUsd = PRECO[t.fonte]![1](t.entradas.length, t.limite);
       }
     }
   }
   // 2) Ainda passa: tira as fontes de menor prioridade, de trás para frente.
-  for (const fonte of ["reddit", "tiktok_comentarios", "news", "tiktok", "instagram"] as const) {
+  for (const fonte of ["reddit", "youtube_comentarios", "tiktok_comentarios", "news", "youtube", "tiktok", "instagram"] as const) {
     if (soma(tarefas) <= teto) break;
     const i = tarefas.findIndex((t) => t.fonte === fonte);
     if (i >= 0) {
@@ -380,15 +412,97 @@ export function itemComentarioTikTok(raw: RawComentarioTikTok): ItemColeta | nul
   };
 }
 
+// ── YouTube ─────────────────────────────────────────────────────────────────
+
+export type RawYouTube = {
+  error?: string;
+  title?: string;
+  text?: string; // descrição do vídeo
+  url?: string;
+  date?: string; // "2026-11-21" no vídeo único, "3 weeks ago" na busca
+  viewCount?: number;
+  likes?: number;
+  commentsCount?: number;
+  duration?: string;
+  type?: string;
+};
+
+const DIAS_POR_UNIDADE: Record<string, number> = { second: 0, minute: 0, hour: 0, day: 1, week: 7, month: 30, year: 365 };
+
+/** Data ISO ou relativa em inglês ("3 weeks ago"). null quando não dá para saber. */
+export function dataYouTube(v: unknown, agora = Date.now()): string | null {
+  if (typeof v !== "string") return null;
+  const rel = v.match(/(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago/i);
+  if (!rel) return data(v);
+  return new Date(agora - Number(rel[1]) * DIAS_POR_UNIDADE[rel[2].toLowerCase()] * 86_400_000).toISOString();
+}
+
+const segundos = (v: unknown) =>
+  typeof v === "string" && /^\d+(:\d+)+$/.test(v) ? v.split(":").reduce((a, x) => a * 60 + Number(x), 0) : undefined;
+
+/** Vídeo da busca. Privacidade: nome e endereço do canal nunca são lidos. */
+export function itemYouTube(raw: RawYouTube, janelaDias: number, agora = Date.now()): ItemColeta | null {
+  if (raw.error || !raw.url || !raw.title) return null;
+  const quando = dataYouTube(raw.date, agora);
+  if (quando && (agora - new Date(quando).getTime()) / 86_400_000 > janelaDias) return null;
+  const texto = cortar(anonimizarMencoes([raw.title, raw.text?.slice(0, 300)].filter(Boolean).join(". ")));
+  return {
+    fonte: "youtube",
+    papel: "busca",
+    conta: null,
+    url: raw.url,
+    texto,
+    publicado_em: quando,
+    metricas: limpar({
+      tipo: "video",
+      // só o título decide: descrição de vídeo vem cheia de link de loja
+      relevante: ehRelevante(raw.title),
+      views: num(raw.viewCount),
+      curtidas: num(raw.likes),
+      comentarios: num(raw.commentsCount),
+      duracao_s: segundos(raw.duration),
+    }),
+  };
+}
+
+export type RawComentarioYouTube = {
+  comment?: string;
+  voteCount?: number;
+  replyCount?: number;
+  pageUrl?: string;
+};
+
+/** Comentário de vídeo do YouTube. O autor nunca é lido e @menções viram "@usuário". */
+export function itemComentarioYouTube(raw: RawComentarioYouTube): ItemColeta | null {
+  const texto = cortar(anonimizarMencoes(raw.comment ?? ""), 600);
+  if (!texto || texto.length < 12 || !raw.pageUrl) return null;
+  return {
+    fonte: "youtube",
+    papel: "busca",
+    conta: null,
+    url: raw.pageUrl,
+    texto,
+    publicado_em: null, // o actor não informa a data do comentário
+    metricas: limpar({ tipo: "comentario", curtidas: num(raw.voteCount), respostas: num(raw.replyCount) }),
+  };
+}
+
 /** Os vídeos relevantes e mais comentados da própria rodada: de onde vêm os comentários. */
-export function videosParaComentarios(itens: ItemColeta[], max = VIDEOS_COM_COMENTARIO): string[] {
-  return itens
-    .filter((i) => i.fonte === "tiktok" && i.metricas.tipo === "video" && i.metricas.relevante === true && i.url)
-    .map((i) => ({ url: i.url as string, c: Number(i.metricas.comentarios ?? 0) }))
-    .filter((v) => v.c >= MIN_COMENTARIOS_VIDEO)
-    .sort((a, b) => b.c - a.c)
-    .slice(0, max)
-    .map((v) => v.url);
+export function videosParaComentarios(
+  itens: ItemColeta[],
+  max = VIDEOS_COM_COMENTARIO,
+  fonte: "tiktok" | "youtube" = "tiktok"
+): string[] {
+  return (
+    itens
+      .filter((i) => i.fonte === fonte && i.metricas.tipo === "video" && i.metricas.relevante === true && i.url)
+      .map((i) => ({ url: i.url as string, c: i.metricas.comentarios, v: Number(i.metricas.views ?? 0) }))
+      // a busca do YouTube nem sempre traz a contagem: sem ela, vale a audiência
+      .filter((v) => (v.c === undefined ? fonte === "youtube" : Number(v.c) >= MIN_COMENTARIOS_VIDEO))
+      .sort((a, b) => Number(b.c ?? 0) - Number(a.c ?? 0) || b.v - a.v)
+      .slice(0, max)
+      .map((v) => v.url)
+  );
 }
 
 export function itemNews(raw: { title?: string; link?: string; source?: string; snippet?: string; date?: string }): ItemColeta | null {
