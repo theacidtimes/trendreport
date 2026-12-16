@@ -422,3 +422,31 @@ export async function cancelarRodada(id: string, rodadaId: string): Promise<void
   if (error) throw new Error(error.message);
   revalidatePath(`/dashboard/listening/${id}`);
 }
+
+// ── Leitura (fase 4) ────────────────────────────────────────────────────────
+
+export async function pedirLeitura(id: string): Promise<void> {
+  const { supabase, user } = await sessao();
+  const { count } = await supabase
+    .from("listening_item")
+    .select("id", { count: "exact", head: true })
+    .eq("projeto_id", id);
+  if (!count) throw new Error("Rode a coleta antes de gerar a leitura.");
+  const { error } = await supabase.from("listening_leitura").insert({ projeto_id: id, pedida_por: user.id });
+  // índice único: um pedido ativo por estudo (duplo clique não gera duas vezes)
+  if (error && error.code !== "23505") throw new Error(error.message);
+  revalidatePath(`/dashboard/listening/${id}`);
+  revalidatePath(`/dashboard/listening/${id}/leitura`);
+}
+
+export async function publicarLeitura(id: string, leituraId: string, publicar: boolean): Promise<void> {
+  const { supabase } = await sessao();
+  const { error } = await supabase
+    .from("listening_leitura")
+    .update({ publicada_em: publicar ? new Date().toISOString() : null })
+    .eq("id", leituraId)
+    .eq("projeto_id", id)
+    .eq("status", "pronta");
+  if (error) throw new Error(error.message);
+  revalidatePath(`/dashboard/listening/${id}/leitura`);
+}

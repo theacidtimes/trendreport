@@ -71,6 +71,7 @@ async function main() {
     // Rodadas de coleta do listening (uma por volta, são pagas e demoradas).
     // Fica antes dos reports porque o pedido foi um clique explícito.
     await processarListening(supabase);
+    await processarLeitura(supabase);
 
     const ate = new Date(Date.now() - CARENCIA_SEGUNDOS * 1000).toISOString();
 
@@ -151,6 +152,41 @@ async function processarListening(supabase: any) {
   });
   if (res.status !== 0) {
     console.error(`[FILA] rodada ${proxima.id} terminou com código ${res.status}.`);
+    process.exitCode = 1;
+  }
+}
+
+// Uma leitura do listening por volta. Mesma regra da rodada: a que ficou
+// "gerando" há mais de 60 min é encerrada, senão bloqueia novos pedidos.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function processarLeitura(supabase: any) {
+  const limite = new Date(Date.now() - RODADA_TRAVADA_MIN * 60_000).toISOString();
+  await supabase
+    .from("listening_leitura")
+    .update({ status: "falhou", erro: "Interrompida: o worker parou no meio.", concluida_em: new Date().toISOString() })
+    .eq("status", "gerando")
+    .lt("iniciada_em", limite);
+
+  const { data: proxima, error } = await supabase
+    .from("listening_leitura")
+    .select("id")
+    .eq("status", "na_fila")
+    .order("pedida_em", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.error(`[FILA] Falha ao ler a fila de leituras: ${error.message}`);
+    return;
+  }
+  if (!proxima) return;
+
+  console.log(`\n[FILA] ── leitura de listening ${proxima.id} ──`);
+  const res = spawnSync("npx", ["tsx", "scripts/listening-leitura.ts"], {
+    stdio: "inherit",
+    env: { ...process.env, LISTENING_LEITURA_ID: proxima.id },
+  });
+  if (res.status !== 0) {
+    console.error(`[FILA] leitura ${proxima.id} terminou com código ${res.status}.`);
     process.exitCode = 1;
   }
 }
