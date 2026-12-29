@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Ear, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import SubmitButton from "@/components/listening/SubmitButton";
+import AutoTextarea from "@/components/AutoTextarea";
 import { criarProjeto } from "./actions";
 
 const STATUS: Record<string, string> = {
@@ -40,7 +41,7 @@ export default async function ListeningPage() {
 
       <form action={criarProjeto} className="rounded-3xl bg-surface border border-border p-5 flex flex-col gap-3">
         <span className="text-white text-sm font-medium">Novo estudo</span>
-        <div className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
+        <div className="grid gap-3 sm:grid-cols-[1fr_2fr_auto] sm:items-start">
           <select name="marca_id" required defaultValue="" className={FIELD}>
             <option value="" disabled>
               Marca
@@ -51,7 +52,7 @@ export default async function ListeningPage() {
               </option>
             ))}
           </select>
-          <input name="titulo" required placeholder="Ex.: Australian Gold, verão 26/27" className={FIELD} />
+          <AutoTextarea umaLinha name="titulo" required placeholder="Título do estudo" className={FIELD} />
           <SubmitButton
             pendente="Criando…"
             className="inline-flex items-center justify-center gap-2 rounded-full bg-purple text-white text-sm font-medium px-5 py-2.5 hover:opacity-90 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
@@ -74,7 +75,7 @@ export default async function ListeningPage() {
               className="group rounded-2xl bg-surface border border-border px-5 py-4 flex items-center gap-4 hover:border-purple/50 transition-colors"
             >
               <div className="flex-1 min-w-0">
-                <div className="text-white text-sm font-medium truncate">{p.titulo}</div>
+                <div className="text-white text-sm font-medium break-words">{p.titulo}</div>
                 <div className="text-muted text-xs mt-0.5">
                   {marca?.nome ?? "—"} · {STATUS[p.status] ?? p.status}
                   {p.prazo ? ` · prazo ${new Date(p.prazo + "T12:00:00").toLocaleDateString("pt-BR")}` : ""}
