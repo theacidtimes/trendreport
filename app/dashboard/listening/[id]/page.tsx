@@ -17,11 +17,9 @@ import type { EntradaLog } from "@/lib/listening/rodar";
 import {
   aceitarHipotese,
   adicionarHipotese,
-  aprovarTeto,
   cancelarRodada,
   lerMaterial,
-  liberarParaRodar,
-  pedirRodada,
+  rodarColeta,
   removerHipotese,
   removerMaterial,
   salvarEContinuar,
@@ -44,7 +42,7 @@ const PASSOS = [
   { n: 1, titulo: "Material" },
   { n: 2, titulo: "O estudo" },
   { n: 3, titulo: "Onde ouvir" },
-  { n: 4, titulo: "Custo e liberar" },
+  { n: 4, titulo: "Rodar" },
 ];
 
 // Falhas antigas foram gravadas com a resposta crua da API.
@@ -103,7 +101,7 @@ export default async function ProjetoListeningPage(props: {
     .maybeSingle();
   if (!p) notFound();
 
-  const [{ data: materiais }, { data: hipoteses }, { data: rodadas }] = await Promise.all([
+  const [{ data: materiais }, { data: hipoteses }, { data: rodadas }, { data: admin }, { count: coletados }] = await Promise.all([
     supabase
       .from("listening_material")
       .select("id, nome, bytes, resumo, extracao, extracao_erro")
@@ -120,7 +118,11 @@ export default async function ProjetoListeningPage(props: {
       .eq("projeto_id", id)
       .order("pedida_em", { ascending: false })
       .limit(5),
+    // Valores em dinheiro são assunto do admin; quem roda o estudo não vê.
+    supabase.rpc("sou_admin_do_meu_tenant"),
+    supabase.from("listening_item").select("id", { count: "exact", head: true }).eq("projeto_id", id),
   ]);
+  const ehAdmin = admin === true;
 
   const marca = p.marca as { nome: string; yaml_conhecimento: unknown } | null;
   const fontes = (p.fontes ?? {}) as Fontes;
@@ -129,14 +131,17 @@ export default async function ProjetoListeningPage(props: {
   const ativas = (hipoteses ?? []).filter((h) => h.status === "ativa");
   const sugeridas = (hipoteses ?? []).filter((h) => h.status === "sugerida");
 
-  const prontidao = avaliarProntidao({
-    projeto: p,
+  // O teto não é pendência da tela: o clique em "Rodar coleta" registra a aprovação.
+  const avaliacao = avaliarProntidao({
+    projeto: { ...p, teto_aprovado_em: p.teto_aprovado_em ?? "no clique" },
     materiais: materiais?.length ?? 0,
     hipoteses: ativas.length,
     marcaTemDNA: marcaTemDNA(marca?.yaml_conhecimento),
   });
-  const liberado = p.status === "pronto";
-  const podeRodar = ["pronto", "concluido", "falhou"].includes(p.status) && !!p.teto_aprovado_em;
+  const itens = avaliacao.itens.filter((i) => i.id !== "teto");
+  const bloqueantes = itens.filter((i) => i.nivel === "bloqueante");
+  const faltam = bloqueantes.filter((i) => !i.ok);
+  const recomendados = itens.filter((i) => i.nivel === "recomendado" && !i.ok);
   const ativa = (rodadas ?? []).find((r) => r.status === "na_fila" || r.status === "rodando");
   const plano = montarPlano({
     fontes,
@@ -172,19 +177,14 @@ export default async function ProjetoListeningPage(props: {
       <section className="rounded-2xl bg-surface border border-border px-5 py-4 flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-3">
           <span className="text-white text-sm font-medium">
-            {liberado
-              ? "Liberado para rodar"
-              : prontidao.pronto
-                ? "Pronto para liberar"
-                : `Faltam ${prontidao.pendentes} para liberar`}
+            {faltam.length ? `Falta preencher ${faltam.length} para rodar` : "Tudo pronto para rodar"}
           </span>
           <span className="text-muted text-xs tabular-nums">
-            {prontidao.totalBloqueantes - prontidao.pendentes} de {prontidao.totalBloqueantes}
+            {bloqueantes.length - faltam.length} de {bloqueantes.length}
           </span>
         </div>
         <ul className="grid gap-1.5 sm:grid-cols-2">
-          {prontidao.itens
-            .filter((i) => i.nivel === "bloqueante")
+          {bloqueantes
             .map((i) => (
               <li key={i.id} className="flex items-start gap-2 text-sm">
                 {i.ok ? (
@@ -199,14 +199,9 @@ export default async function ProjetoListeningPage(props: {
               </li>
             ))}
         </ul>
-        {prontidao.recomendadosPendentes > 0 && (
+        {recomendados.length > 0 && (
           <span className="text-muted text-xs">
-            {prontidao.recomendadosPendentes} recomendado(s) em aberto, não travam:{" "}
-            {prontidao.itens
-              .filter((i) => i.nivel === "recomendado" && !i.ok)
-              .map((i) => i.titulo.toLowerCase())
-              .join(", ")}
-            .
+            Opcionais em aberto: {recomendados.map((i) => i.titulo.toLowerCase()).join(", ")}.
           </span>
         )}
       </section>
@@ -470,120 +465,99 @@ export default async function ProjetoListeningPage(props: {
               disabled={p.status === "rodando"}
               className={BTN}
             >
-              Salvar e continuar: custo e liberar
+              Salvar e continuar: rodar
             </button>
             <SubmitButton className={BTN2}>Só salvar</SubmitButton>
           </div>
         </form>
       )}
 
-      {/* PASSO 4: CUSTO E LIBERAR */}
+      {/* PASSO 4: RODAR */}
       {passo === 4 && (
         <>
           <section className={CARD}>
-            <h2 className="text-white font-medium">Custo</h2>
-            <form action={salvarProjeto.bind(null, id)} className="flex flex-col gap-3">
-              <Campo label="Teto de coleta (US$)" dica="Mudar o valor desfaz a aprovação. O teto padrão do método é US$ 20.">
-                <input name="teto_usd" type="number" step="0.01" min="0.01" max="500" defaultValue={Number(p.teto_usd)} className={FIELD} />
-              </Campo>
-              <SubmitButton className={BTN2}>Salvar teto</SubmitButton>
-            </form>
-            {p.teto_aprovado_em ? (
-              <p className="text-sm text-white">
-                US$ {Number(p.teto_usd).toFixed(2)} aprovado em{" "}
-                {new Date(p.teto_aprovado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.
-              </p>
-            ) : (
-              <form action={aprovarTeto.bind(null, id)} className="flex flex-col gap-2 pt-3 border-t border-border">
-                <p className="text-muted text-sm">A coleta não passa de US$ {Number(p.teto_usd).toFixed(2)}.</p>
-                <SubmitButton pendente="Aprovando…" className={BTN}>
-                  Aprovar US$ {Number(p.teto_usd).toFixed(2)}
-                </SubmitButton>
-              </form>
-            )}
-          </section>
+            <h2 className="text-white font-medium">1. Rodar a coleta</h2>
+            <p className="text-muted text-sm leading-relaxed">
+              O sistema busca posts, vídeos, comentários e notícias nas fontes abaixo. Leva alguns minutos e você pode
+              fechar a tela.
+            </p>
 
-          <section className={CARD}>
-            <h2 className="text-white font-medium">Liberar</h2>
-            {!prontidao.pronto && (
+            {faltam.length > 0 && (
               <ul className="flex flex-col gap-1.5 text-sm">
-                {prontidao.itens
-                  .filter((i) => i.nivel === "bloqueante" && !i.ok)
-                  .map((i) => (
-                    <li key={i.id} className="text-muted">
-                      <span className="text-white">{i.titulo}:</span> {i.pendencia}
-                    </li>
-                  ))}
+                {faltam.map((i) => (
+                  <li key={i.id} className="text-muted">
+                    <span className="text-white">{i.titulo}:</span> {i.pendencia}{" "}
+                    {i.id !== "marca" && (
+                      <Link href={href(2)} className="text-purple hover:underline">
+                        Preencher no passo 2
+                      </Link>
+                    )}
+                  </li>
+                ))}
               </ul>
             )}
-            <form action={liberarParaRodar.bind(null, id)}>
-              <SubmitButton pendente="Liberando…" disabled={!prontidao.pronto || liberado} className={BTN}>
-                {liberado ? "Liberado para rodar" : "Liberar para rodar"}
-              </SubmitButton>
-            </form>
-            {liberado && (
-              <p className="text-muted text-xs leading-relaxed">
-                Estudo liberado. A coleta roda na seção abaixo.
-              </p>
-            )}
-          </section>
 
-          <section className={CARD}>
-            <h2 className="text-white font-medium">Leitura</h2>
-            <p className="text-muted text-sm">
-              A leitura por hipótese e o link para o cliente, a partir do que já foi coletado.
-            </p>
-            <Link href={`/dashboard/listening/${id}/leitura`} className={BTN}>
-              Ver leitura
-            </Link>
-          </section>
-
-          <section className={CARD}>
-            <h2 className="text-white font-medium">Coleta</h2>
             {plano.tarefas.length === 0 ? (
               <p className="text-muted text-sm">
-                Não há o que coletar ainda. Cadastre perfis, termos ou hashtags no passo 3, ou complete os termos de
-                busca no DNA da marca.
+                Não há o que coletar ainda.{" "}
+                <Link href={href(3)} className="text-purple hover:underline">
+                  Cadastre perfis ou termos no passo 3
+                </Link>
+                .
               </p>
             ) : (
-              <>
-                <ul className="flex flex-col gap-2 text-sm">
-                  {plano.tarefas.map((t) => (
-                    <li key={t.fonte} className="flex flex-col gap-0.5">
-                      <span className="text-white">
-                        {t.rotulo} <span className="text-muted tabular-nums">· ~US$ {t.estimativaUsd.toFixed(2)}</span>
-                      </span>
-                      <span className="text-muted text-xs break-words">
-                        {t.fonte === "instagram"
-                          ? t.entradas.map((e) => `@${e}`).join(", ")
-                          : t.entradas.join(", ")}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="text-sm text-white">
-                  Estimativa: US$ {plano.estimativaUsd.toFixed(2)} · teto da rodada: US$ {Number(p.teto_usd).toFixed(2)}
-                </p>
-                {plano.reduzido && (
-                  <p className="text-xs text-muted leading-relaxed">
-                    A estimativa passava do teto, então o plano foi encolhido (menos posts por perfil)
-                    {plano.omitidas.length ? ` e ficou de fora: ${plano.omitidas.join(", ")}` : ""}. Para coletar mais,
-                    aumente o teto e aprove de novo.
-                  </p>
-                )}
-                <p className="text-xs text-muted leading-relaxed">
-                  Confira os perfis acima: o sistema coleta exatamente essas contas. A estimativa é para cima; o custo
-                  real aparece depois. Só conta de marca, loja ou criador: pessoa física não entra.
-                </p>
-                <form action={pedirRodada.bind(null, id)}>
-                  <SubmitButton pendente="Pedindo…" disabled={!podeRodar || !!ativa} className={BTN}>
-                    {ativa ? "Coleta em andamento" : `Rodar coleta (até US$ ${Number(p.teto_usd).toFixed(2)})`}
-                  </SubmitButton>
+              <ul className="flex flex-col gap-2 text-sm">
+                {plano.tarefas.map((t) => (
+                  <li key={t.fonte} className="flex flex-col gap-0.5">
+                    <span className="text-white">
+                      {t.rotulo}
+                      {ehAdmin && <span className="text-muted tabular-nums"> · ~US$ {t.estimativaUsd.toFixed(2)}</span>}
+                    </span>
+                    <span className="text-muted text-xs break-words">
+                      {t.fonte === "instagram" ? t.entradas.map((e) => `@${e}`).join(", ") : t.entradas.join(", ")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {plano.reduzido && (
+              <p className="text-xs text-muted leading-relaxed">
+                O plano foi encolhido para caber no limite
+                {plano.omitidas.length ? ` e ficou de fora: ${plano.omitidas.join(", ")}` : ""}.
+              </p>
+            )}
+
+            <form action={rodarColeta.bind(null, id)}>
+              <SubmitButton
+                pendente="Pedindo…"
+                disabled={!!ativa || p.status === "rodando" || faltam.length > 0 || plano.tarefas.length === 0}
+                className={BTN}
+              >
+                {ativa ? "Coleta em andamento" : coletados ? "Rodar coleta de novo" : "Rodar coleta"}
+              </SubmitButton>
+            </form>
+
+            {ehAdmin && (
+              <details className="rounded-xl border border-border px-4 py-3">
+                <summary className="cursor-pointer text-sm text-muted hover:text-white">
+                  Limite de gasto: US$ {Number(p.teto_usd).toFixed(2)} · estimativa US${" "}
+                  {plano.estimativaUsd.toFixed(2)} (só você vê)
+                </summary>
+                <form action={salvarProjeto.bind(null, id)} className="flex flex-col gap-3 pt-3">
+                  <Campo label="Limite por coleta (US$)">
+                    <input
+                      name="teto_usd"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      max="500"
+                      defaultValue={Number(p.teto_usd)}
+                      className={FIELD}
+                    />
+                  </Campo>
+                  <SubmitButton className={BTN2}>Salvar limite</SubmitButton>
                 </form>
-                {!podeRodar && !ativa && (
-                  <p className="text-muted text-xs">Libere o estudo e aprove o teto acima para rodar.</p>
-                )}
-              </>
+              </details>
             )}
 
             {(rodadas ?? []).length > 0 && (
@@ -608,15 +582,21 @@ export default async function ProjetoListeningPage(props: {
                         </span>
                       </span>
                       <span className="text-muted text-xs tabular-nums">
-                        {itens} itens · custo real US$ {Number(r.custo_usd).toFixed(2)} de US$ {Number(r.teto_usd).toFixed(2)}
+                        {itens} itens
+                        {ehAdmin &&
+                          ` · custo real US$ ${Number(r.custo_usd).toFixed(2)} de US$ ${Number(r.teto_usd).toFixed(2)}`}
                       </span>
                       {log.map((e) => (
                         <span key={e.fonte} className="text-xs text-muted">
                           {e.rotulo}: {e.estado === "ok" ? `${e.itens} itens` : e.estado}
-                          {e.detalhe ? ` (${e.detalhe})` : ""}
+                          {ehAdmin && e.detalhe ? ` (${e.detalhe})` : ""}
                         </span>
                       ))}
-                      {r.erro && <span className="text-xs text-red-300">{r.erro}</span>}
+                      {r.erro && (
+                        <span className="text-xs text-red-300">
+                          {ehAdmin ? r.erro : "A coleta falhou. Tente de novo ou avise o admin."}
+                        </span>
+                      )}
                       {r.status === "na_fila" && (
                         <form action={cancelarRodada.bind(null, id, r.id)}>
                           <SubmitButton pendente="…" className={BTN2}>
@@ -629,7 +609,21 @@ export default async function ProjetoListeningPage(props: {
                 })}
               </ul>
             )}
-            
+          </section>
+
+          <section className={CARD}>
+            <h2 className="text-white font-medium">2. Gerar a leitura</h2>
+            <p className="text-muted text-sm leading-relaxed">
+              A leitura responde cada hipótese (sustenta, não sustenta ou sem dado suficiente) e vira o link para o
+              cliente.
+            </p>
+            {coletados ? (
+              <Link href={`/dashboard/listening/${id}/leitura`} className={BTN}>
+                Abrir a leitura
+              </Link>
+            ) : (
+              <p className="text-muted text-xs">Libera quando a coleta terminar.</p>
+            )}
           </section>
         </>
       )}

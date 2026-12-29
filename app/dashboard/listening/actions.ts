@@ -104,6 +104,8 @@ export async function salvarProjeto(id: string, fd: FormData): Promise<void> {
   // Mudar o teto desfaz a aprovação: aprovar um valor e depois subir o número
   // sem reaprovar abriria caminho para gastar mais do que alguém aceitou.
   if (fd.has("teto_usd")) {
+    const { data: admin } = await supabase.rpc("sou_admin_do_meu_tenant");
+    if (admin !== true) throw new Error("Só o admin muda o limite de gasto.");
     const tetoNovo = Number(String(fd.get("teto_usd") ?? "").replace(",", "."));
     if (!Number.isFinite(tetoNovo) || tetoNovo <= 0 || tetoNovo > 500) {
       throw new Error("O teto de custo precisa estar entre US$ 0,01 e US$ 500.");
@@ -129,16 +131,6 @@ export async function salvarProjeto(id: string, fd: FormData): Promise<void> {
 export async function salvarEContinuar(id: string, passo: 3 | 4, fd: FormData): Promise<void> {
   await salvarProjeto(id, fd);
   redirect(`/dashboard/listening/${id}?passo=${passo}`);
-}
-
-export async function aprovarTeto(id: string): Promise<void> {
-  const { supabase, user } = await sessao();
-  const { error } = await supabase
-    .from("listening_projeto")
-    .update({ teto_aprovado_em: new Date().toISOString(), teto_aprovado_por: user.id })
-    .eq("id", id);
-  if (error) throw new Error(error.message);
-  revalidatePath(`/dashboard/listening/${id}`);
 }
 
 export async function adicionarHipotese(id: string, fd: FormData): Promise<void> {
@@ -342,14 +334,17 @@ export async function lerMaterial(id: string): Promise<void> {
 
 // Libera o estudo para rodar. O portão é conferido AQUI, no servidor, com o que
 // está no banco: o botão desabilitado na tela é só conveniência.
-export async function liberarParaRodar(id: string): Promise<void> {
-  const { supabase } = await sessao();
+// Um clique para quem roda: confere o que é obrigatório, registra o teto que o
+// admin deixou definido, libera e põe a coleta na fila.
+export async function rodarColeta(id: string): Promise<void> {
+  const { supabase, user } = await sessao();
   const { data: p, error } = await supabase
     .from("listening_projeto")
     .select("*, marca:marcas(yaml_conhecimento)")
     .eq("id", id)
     .single();
   if (error || !p) throw new Error("Estudo não encontrado.");
+  if (p.status === "rodando") return;
 
   const [{ count: materiais }, { count: hipoteses }] = await Promise.all([
     supabase.from("listening_material").select("id", { count: "exact", head: true }).eq("projeto_id", id),
@@ -359,28 +354,33 @@ export async function liberarParaRodar(id: string): Promise<void> {
       .eq("projeto_id", id)
       .eq("status", "ativa"),
   ]);
-
+  const aprovado = p.teto_aprovado_em ?? new Date().toISOString();
   const r = avaliarProntidao({
-    projeto: p,
+    projeto: { ...p, teto_aprovado_em: aprovado },
     materiais: materiais ?? 0,
     hipoteses: hipoteses ?? 0,
     marcaTemDNA: marcaTemDNA((p.marca as { yaml_conhecimento: unknown } | null)?.yaml_conhecimento),
   });
   if (!r.pronto) {
     const falta = r.itens.filter((i) => i.nivel === "bloqueante" && !i.ok).map((i) => i.titulo);
-    throw new Error(`Faltam ${r.pendentes} item(ns) no portão: ${falta.join("; ")}.`);
+    throw new Error(`Falta preencher: ${falta.join("; ")}.`);
   }
 
-  const { error: e2 } = await supabase.from("listening_projeto").update({ status: "pronto" }).eq("id", id);
+  const { error: e2 } = await supabase
+    .from("listening_projeto")
+    .update({
+      status: p.status === "rascunho" ? "pronto" : p.status,
+      ...(p.teto_aprovado_em ? {} : { teto_aprovado_em: aprovado, teto_aprovado_por: user.id }),
+    })
+    .eq("id", id);
   if (e2) throw new Error(e2.message);
-  revalidatePath(`/dashboard/listening/${id}`);
+  await pedirRodada(id);
   revalidatePath("/dashboard/listening");
 }
 
-// Pedir a rodada É a aprovação do gasto: a tela mostra a estimativa e o teto
-// ao lado do botão. O plano e o teto ficam congelados na rodada. Quem coleta é o
+// O plano e o teto ficam congelados na rodada. Quem coleta é o
 // worker da fila (GitHub Actions), que puxa as rodadas em 'na_fila'.
-export async function pedirRodada(id: string): Promise<void> {
+async function pedirRodada(id: string): Promise<void> {
   const { supabase, user } = await sessao();
   const { data: p, error } = await supabase
     .from("listening_projeto")
