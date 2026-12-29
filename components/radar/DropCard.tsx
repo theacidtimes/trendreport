@@ -40,7 +40,7 @@ export default function DropCard({ drop }: { drop: TrendDrop }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#6e6a66', fontVariantNumeric: 'tabular-nums' }}>
           <Clock size={13} strokeWidth={2} />
-          {new Date(drop.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+          {new Date(drop.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
         </span>
         <span style={{ marginLeft: 'auto', fontSize: 12, color: '#a8a29e', fontVariantNumeric: 'tabular-nums' }}>
           <span style={{ fontSize: 10, letterSpacing: '0.14em', textTransform: 'uppercase', color: '#6e6a66', marginRight: 6, fontFamily: 'var(--font-space-grotesk), sans-serif' }}>Índice hype</span>

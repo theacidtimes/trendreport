@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Radar } from "lucide-react";
+import { ArrowRight, Radar } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import Sidebar from "@/components/Sidebar";
 import { checkIsAdmin } from "@/lib/admin";
@@ -93,6 +93,24 @@ export default async function RadarPage(
             <h2 className="kicker text-muted-2">Status da captura</h2>
             <RadarStatus marcas={marcas} />
           </section>
+
+          {marcas.length > 0 && (
+            <section className="flex flex-col gap-3">
+              <h2 className="kicker text-muted-2">Panorama por marca</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {marcas.map((m) => (
+                  <Link
+                    key={m.id}
+                    href={`/dashboard/radar/panorama/${m.id}`}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-white hover:border-white/40 transition-colors"
+                  >
+                    <span className="truncate">{m.nome}</span>
+                    <ArrowRight className="w-4 h-4 text-muted shrink-0" />
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="flex flex-col gap-3">
             <h2 className="kicker text-muted-2">Drops recentes</h2>

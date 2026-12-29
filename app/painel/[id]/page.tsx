@@ -1,13 +1,15 @@
 import { notFound } from "next/navigation";
 import { Radar } from "lucide-react";
 import { createClient } from "@supabase/supabase-js";
-import PublicDropsPanel from "@/components/radar/PublicDropsPanel";
-import type { Marca, TrendDrop } from "@/lib/types";
+import Panorama from "@/components/radar/Panorama";
+import { anonimizar, contarSinais, lerDrops } from "@/lib/radar/panorama";
+import type { Marca } from "@/lib/types";
 
 // Página pública (fora do matcher do middleware, que só guarda /dashboard): o time de
 // planejamento abre pelo link sem login. O uuid da marca no path é o token de acesso —
 // mesmo modelo de "link com slug" dos reports. Lê via service role no servidor, escopado
-// à marca do link, e nunca expõe o DNA (só nome/produto) nem drops de outros clientes.
+// à marca do link, e nunca expõe o DNA (só nome/produto), drops de outros clientes,
+// texto bruto coletado (só a contagem por fonte) nem @ de perfil nos textos dos drops.
 export const dynamic = "force-dynamic";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -38,23 +40,11 @@ export default async function PainelPublico(
   if (!marcaData) notFound();
   const marca = marcaData as Marca;
 
-  const { data: dropsData } = await supabase
-    .from("trends_radar")
-    .select("*")
-    .eq("marca_id", params.id)
-    .order("created_at", { ascending: false })
-    .limit(100);
-
-  const drops = (dropsData ?? []) as TrendDrop[];
-
-  // Panorama por status/funil pra orientar quem abre o link antes de rolar.
-  const resumo = {
-    em_alta: drops.filter((d) => d.status_hype === "em_alta").length,
-    subindo: drops.filter((d) => d.status_hype === "subindo").length,
-    estabilizando: drops.filter((d) => d.status_hype === "estabilizando").length,
-    growth: drops.filter((d) => d.categoria_funil === "growth").length,
-    base: drops.filter((d) => d.categoria_funil === "base").length,
-  };
+  const [todos, fontes] = await Promise.all([
+    lerDrops(supabase, marca.id),
+    contarSinais(supabase, marca.id),
+  ]);
+  const drops = todos.map(anonimizar);
 
   const atualizado = drops[0]?.created_at
     ? new Date(drops[0].created_at).toLocaleString("pt-BR", {
@@ -63,6 +53,7 @@ export default async function PainelPublico(
         year: "numeric",
         hour: "2-digit",
         minute: "2-digit",
+        timeZone: "America/Sao_Paulo",
       })
     : null;
 
@@ -80,52 +71,12 @@ export default async function PainelPublico(
           <p className="text-muted text-sm">
             {marca.yaml_conhecimento?.produto || "Sinais culturais organizados em drops de oportunidade."}
           </p>
-          <p className="text-muted/70 text-xs mt-1 tabular-nums">
-            {drops.length} drop{drops.length === 1 ? "" : "s"}
-            {atualizado ? ` · atualizado em ${atualizado}` : ""}
-          </p>
-
-          {drops.length > 0 && (
-            <div className="flex items-center gap-2 flex-wrap mt-3">
-              {resumo.em_alta > 0 && (
-                <span className="text-[11px] font-semibold rounded-full bg-lime text-black px-2.5 py-1 tabular-nums">
-                  {resumo.em_alta} em alta
-                </span>
-              )}
-              {resumo.subindo > 0 && (
-                <span className="text-[11px] font-semibold rounded-full bg-purple text-white px-2.5 py-1 tabular-nums">
-                  {resumo.subindo} subindo
-                </span>
-              )}
-              {resumo.estabilizando > 0 && (
-                <span className="text-[11px] font-medium rounded-full border border-border text-muted px-2.5 py-1 tabular-nums">
-                  {resumo.estabilizando} estabilizando
-                </span>
-              )}
-              {(resumo.growth > 0 || resumo.base > 0) && (
-                <span className="w-px h-4 bg-border mx-1" />
-              )}
-              {resumo.growth > 0 && (
-                <span className="text-[11px] font-medium text-muted tabular-nums">
-                  ↗ {resumo.growth} growth
-                </span>
-              )}
-              {resumo.base > 0 && (
-                <span className="text-[11px] font-medium text-muted tabular-nums">
-                  → {resumo.base} base
-                </span>
-              )}
-            </div>
+          {atualizado && (
+            <p className="text-muted/70 text-xs mt-1 tabular-nums">Atualizado em {atualizado}</p>
           )}
         </header>
 
-        {drops.length === 0 ? (
-          <div className="rounded-3xl bg-surface border border-border p-10 text-center text-muted text-sm">
-            Nenhum drop gerado ainda para esta marca.
-          </div>
-        ) : (
-          <PublicDropsPanel drops={drops} />
-        )}
+        <Panorama drops={drops} fontes={fontes} agora={Date.now()} />
       </div>
     </div>
   );
