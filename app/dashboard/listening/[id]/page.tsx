@@ -47,6 +47,10 @@ const PASSOS = [
   { n: 4, titulo: "Custo e liberar" },
 ];
 
+// Falhas antigas foram gravadas com a resposta crua da API.
+const erroLegivel = (erro: string | null) =>
+  !erro || /^\d{3}\s|[{}]/.test(erro) ? "Não consegui ler este arquivo agora. Tente de novo." : erro;
+
 const lista = (a?: string[]) => (a ?? []).join("\n");
 
 function Campo({
@@ -244,7 +248,16 @@ export default async function ProjetoListeningPage(props: {
                     </form>
                   </div>
                   {m.extracao === "ok" && m.resumo && <p className="text-muted text-xs leading-relaxed">{m.resumo}</p>}
-                  {m.extracao === "falhou" && <p className="text-red-400 text-xs">{m.extracao_erro ?? "Leitura falhou."}</p>}
+                  {m.extracao === "falhou" && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="text-red-400 text-xs">{erroLegivel(m.extracao_erro)}</p>
+                      <form action={lerMaterial.bind(null, id)}>
+                        <SubmitButton pendente="Lendo… pode levar 1 minuto" className={BTN2}>
+                          Tentar de novo
+                        </SubmitButton>
+                      </form>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

@@ -19,6 +19,7 @@ const OBJETIVOS = ["pitch", "cliente_ativo", "estudo_interno"] as const;
 // A leitura manda os arquivos em base64 numa chamada só. O limite da API é 32 MB
 // de requisição, e base64 incha ~33%: 20 MB de arquivo cabe com folga.
 const LIMITE_LEITURA_BYTES = 20 * 1024 * 1024;
+const FALHA_LEITURA = "Não consegui ler este arquivo agora. Tente de novo.";
 
 async function sessao() {
   const supabase = await createClient();
@@ -273,8 +274,9 @@ export async function lerMaterial(id: string): Promise<void> {
     lidos.push({ id: m.id, nome: m.nome });
   }
   if (!arquivos.length) {
+    // O motivo de cada arquivo já está gravado e aparece no cartão dele.
     revalidatePath(`/dashboard/listening/${id}`);
-    throw new Error("Nenhum arquivo pôde ser lido. Veja o motivo em cada um e suba em PDF ou texto.");
+    return;
   }
 
   const marca = p.marca as unknown as { nome: string; yaml_conhecimento: Record<string, unknown> | null } | null;
@@ -288,12 +290,14 @@ export async function lerMaterial(id: string): Promise<void> {
       tom: typeof dna.tom === "string" ? dna.tom : undefined,
     });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Falha na leitura.";
+    // O erro técnico vai pro log; na tela fica o que a planner consegue fazer.
+    // Sem throw: em produção ele vira a tela genérica de erro do servidor.
+    console.error(`[LISTENING] leitura ${id} falhou:`, e);
     for (const l of lidos) {
-      await supabase.from("listening_material").update({ extracao: "falhou", extracao_erro: msg.slice(0, 300) }).eq("id", l.id);
+      await supabase.from("listening_material").update({ extracao: "falhou", extracao_erro: FALHA_LEITURA }).eq("id", l.id);
     }
     revalidatePath(`/dashboard/listening/${id}`);
-    throw new Error(`A leitura falhou: ${msg}`);
+    return;
   }
   console.log(
     `[LISTENING] leitura ${id}: ${arquivos.length} arquivo(s), ${leitura.tokensIn} tokens in, ${leitura.tokensOut} out`
