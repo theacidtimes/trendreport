@@ -4,6 +4,7 @@ import { ArrowLeft, Check, CircleDashed, Sparkles, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import MaterialUpload from "@/components/listening/MaterialUpload";
 import SubmitButton from "@/components/listening/SubmitButton";
+import AutoTextarea from "@/components/AutoTextarea";
 import {
   ROTULO_DECLARACAO,
   avaliarProntidao,
@@ -23,6 +24,7 @@ import {
   pedirRodada,
   removerHipotese,
   removerMaterial,
+  salvarEContinuar,
   salvarProjeto,
 } from "../actions";
 
@@ -47,11 +49,28 @@ const PASSOS = [
 
 const lista = (a?: string[]) => (a ?? []).join("\n");
 
-function Campo({ label, dica, sugerido, children }: { label: string; dica?: string; sugerido?: boolean; children: React.ReactNode }) {
+function Campo({
+  label,
+  dica,
+  sugerido,
+  marca,
+  children,
+}: {
+  label: string;
+  dica?: string;
+  sugerido?: boolean;
+  marca?: "obrigatório" | "opcional";
+  children: React.ReactNode;
+}) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className={LABEL}>
         {label}
+        {marca && (
+          <span className={`ml-2 normal-case tracking-normal ${marca === "obrigatório" ? "text-lime" : "text-muted/60"}`}>
+            ({marca})
+          </span>
+        )}
         {sugerido && (
           <span className="ml-2 normal-case tracking-normal text-purple inline-flex items-center gap-1">
             <Sparkles className="w-3 h-3" /> sugerido pelo material, confira
@@ -216,7 +235,7 @@ export default async function ProjetoListeningPage(props: {
               {(materiais ?? []).map((m) => (
                 <li key={m.id} className="rounded-2xl bg-surface-2 border border-border p-4 flex flex-col gap-2">
                   <div className="flex items-center gap-3 text-sm">
-                    <span className="text-white truncate flex-1">{m.nome}</span>
+                    <span className="text-white break-all flex-1 min-w-0">{m.nome}</span>
                     <span className="text-muted text-xs tabular-nums">{Math.max(1, Math.round((m.bytes ?? 0) / 1024))} KB</span>
                     <form action={removerMaterial.bind(null, id, m.id)}>
                       <button type="submit" aria-label={`Remover ${m.nome}`} className="text-muted hover:text-white transition-colors">
@@ -259,13 +278,13 @@ export default async function ProjetoListeningPage(props: {
       {/* PASSO 2: O ESTUDO + HIPÓTESES */}
       {passo === 2 && (
         <>
-          <form action={salvarProjeto.bind(null, id)} className={CARD}>
+          <form id="form-estudo" action={salvarProjeto.bind(null, id)} className={CARD}>
             <h2 className="text-white font-medium">O estudo</h2>
-            <Campo label="Título">
-              <input name="titulo" defaultValue={p.titulo} required className={FIELD} />
+            <Campo label="Título" marca="obrigatório">
+              <AutoTextarea umaLinha name="titulo" defaultValue={p.titulo} required className={FIELD} />
             </Campo>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Campo label="Para que serve">
+              <Campo label="Para que serve" marca="obrigatório">
                 <select name="objetivo" defaultValue={p.objetivo ?? ""} className={FIELD}>
                   <option value="">Escolha</option>
                   <option value="pitch">Pitch</option>
@@ -273,24 +292,26 @@ export default async function ProjetoListeningPage(props: {
                   <option value="estudo_interno">Estudo interno</option>
                 </select>
               </Campo>
-              <Campo label="Prazo (opcional)">
+              <Campo label="Prazo" marca="opcional">
                 <input type="date" name="prazo" defaultValue={p.prazo ?? ""} className={FIELD} />
               </Campo>
             </div>
-            <Campo label="O que entra" sugerido={dentro.sugerido} dica="Marca, produtos e linhas que o estudo cobre.">
-              <textarea name="escopo_dentro" rows={3} defaultValue={dentro.valor} className={FIELD} />
+            <Campo label="O que entra" marca="opcional" sugerido={dentro.sugerido} dica="Marca, produtos e linhas que o estudo cobre.">
+              <AutoTextarea name="escopo_dentro" rows={2} defaultValue={dentro.valor} className={FIELD} />
             </Campo>
-            <Campo label="O que fica de fora" sugerido={fora.sugerido} dica="Produtos, públicos e territórios que não entram.">
-              <textarea name="escopo_fora" rows={3} defaultValue={fora.valor} className={FIELD} />
+            <Campo label="O que fica de fora" marca="opcional" sugerido={fora.sugerido} dica="Produtos, públicos e territórios que não entram.">
+              <AutoTextarea name="escopo_fora" rows={2} defaultValue={fora.valor} className={FIELD} />
             </Campo>
-            <Campo label="O que o cliente não quer" sugerido={naoQuer.sugerido} dica="Com as palavras do próprio cliente.">
-              <textarea name="cliente_nao_quer" rows={3} defaultValue={naoQuer.valor} className={FIELD} />
+            <Campo label="O que o cliente não quer" marca="opcional" sugerido={naoQuer.sugerido} dica="Com as palavras do próprio cliente.">
+              <AutoTextarea name="cliente_nao_quer" rows={2} defaultValue={naoQuer.valor} className={FIELD} />
             </Campo>
             <SubmitButton className={BTN}>Salvar</SubmitButton>
           </form>
 
           <section className={CARD}>
-            <h2 className="text-white font-medium">Hipóteses</h2>
+            <h2 className="text-white font-medium">
+              Hipóteses <span className="text-lime text-xs font-normal">(ao menos uma, ou marque exploratório)</span>
+            </h2>
             <p className="text-muted text-xs leading-relaxed">
               Palpites do planejamento, escritos antes da coleta. No fim, cada uma volta com um veredito: sustenta,
               não sustenta ou sem dado suficiente.
@@ -348,17 +369,23 @@ export default async function ProjetoListeningPage(props: {
             )}
 
             <form action={adicionarHipotese.bind(null, id)} className="flex flex-col gap-3">
-              <Campo label="Nova hipótese, em uma frase">
-                <input name="texto" required className={FIELD} placeholder="Ex.: Com o verão instável, a consumidora bronzeia por urgência." />
+              <Campo
+                label="Nova hipótese, em uma frase"
+                dica="Ex.: Com o verão instável, a consumidora bronzeia por urgência."
+              >
+                <AutoTextarea umaLinha name="texto" required className={FIELD} />
               </Campo>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Campo label="O que contaria a favor (opcional)">
-                  <input name="a_favor" className={FIELD} />
-                </Campo>
-                <Campo label="O que contaria contra (opcional)">
-                  <input name="contra" className={FIELD} />
-                </Campo>
-              </div>
+              <details className="flex flex-col">
+                <summary className="cursor-pointer text-sm text-muted hover:text-white">Detalhar (opcional)</summary>
+                <div className="flex flex-col gap-3 pt-3">
+                  <Campo label="O que contaria a favor">
+                    <AutoTextarea umaLinha name="a_favor" className={FIELD} />
+                  </Campo>
+                  <Campo label="O que contaria contra">
+                    <AutoTextarea umaLinha name="contra" className={FIELD} />
+                  </Campo>
+                </div>
+              </details>
               <SubmitButton pendente="Adicionando…" className={BTN2}>
                 Adicionar hipótese
               </SubmitButton>
@@ -375,9 +402,15 @@ export default async function ProjetoListeningPage(props: {
               </SubmitButton>
             </form>
           </section>
-          <Link href={href(3)} className={BTN2}>
-            Próximo: onde ouvir
-          </Link>
+          {p.status === "rodando" ? (
+            <Link href={href(3)} className={BTN2}>
+              Próximo: onde ouvir
+            </Link>
+          ) : (
+            <button type="submit" form="form-estudo" formAction={salvarEContinuar.bind(null, id, 3)} className={BTN}>
+              Salvar e continuar: onde ouvir
+            </button>
+          )}
         </>
       )}
 
@@ -386,34 +419,47 @@ export default async function ProjetoListeningPage(props: {
         <form action={salvarProjeto.bind(null, id)} className={CARD}>
           <h2 className="text-white font-medium">Onde ouvir</h2>
           <p className="text-muted text-sm leading-relaxed">
-            Tudo opcional. Sem nada aqui, a coleta usa os termos do DNA da marca. Um item por linha. Só contas
-            profissionais: marca, loja, canal, criador. Pessoa física não entra, nem nome nem @.
+            Tudo opcional. Sem nada aqui, a coleta usa os termos do DNA da marca. Escreva um item por linha. Só
+            contas profissionais: marca, loja, canal, criador. Pessoa física não entra, nem nome nem @.
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Campo label="Perfis próprios">
-              <textarea name="perfis_proprios" rows={3} defaultValue={lista(fontes.perfis_proprios)} className={FIELD} />
-            </Campo>
-            <Campo label="Concorrentes e referências" sugerido={concorrentes.sugerido}>
-              <textarea name="concorrentes" rows={3} defaultValue={concorrentes.valor} className={FIELD} />
-            </Campo>
-            <Campo label="Creators">
-              <textarea name="creators" rows={3} defaultValue={lista(fontes.creators)} className={FIELD} />
-            </Campo>
-            <Campo label="Hashtags">
-              <textarea name="hashtags" rows={3} defaultValue={lista(fontes.hashtags)} className={FIELD} />
-            </Campo>
-            <Campo label="Termos de busca e de dor" sugerido={termos.sugerido}>
-              <textarea name="termos_busca" rows={3} defaultValue={termos.valor} className={FIELD} />
-            </Campo>
-            <Campo label="Praças">
-              <textarea name="pracas" rows={3} defaultValue={lista(fontes.pracas)} className={FIELD} />
-            </Campo>
-          </div>
+          <Campo label="Perfis próprios" dica="As contas da própria marca.">
+            <AutoTextarea name="perfis_proprios" rows={2} defaultValue={lista(fontes.perfis_proprios)} className={FIELD} />
+          </Campo>
+          <Campo label="Concorrentes e referências" sugerido={concorrentes.sugerido}>
+            <AutoTextarea name="concorrentes" rows={2} defaultValue={concorrentes.valor} className={FIELD} />
+          </Campo>
+          <Campo label="Termos de busca e de dor" sugerido={termos.sugerido} dica="Como as pessoas falam do assunto e das dores.">
+            <AutoTextarea name="termos_busca" rows={2} defaultValue={termos.valor} className={FIELD} />
+          </Campo>
+          <details
+            open={[fontes.creators, fontes.hashtags, fontes.pracas].some((a) => a?.length)}
+            className="rounded-xl border border-border px-4 py-3"
+          >
+            <summary className="cursor-pointer text-sm text-white font-medium">
+              Mais fontes <span className="text-muted font-normal">: creators, hashtags e praças</span>
+            </summary>
+            <div className="flex flex-col gap-4 pt-4">
+              <Campo label="Creators">
+                <AutoTextarea name="creators" rows={2} defaultValue={lista(fontes.creators)} className={FIELD} />
+              </Campo>
+              <Campo label="Hashtags">
+                <AutoTextarea name="hashtags" rows={2} defaultValue={lista(fontes.hashtags)} className={FIELD} />
+              </Campo>
+              <Campo label="Praças" dica="Cidades ou regiões.">
+                <AutoTextarea name="pracas" rows={2} defaultValue={lista(fontes.pracas)} className={FIELD} />
+              </Campo>
+            </div>
+          </details>
           <div className="flex gap-2 flex-wrap">
-            <SubmitButton className={BTN}>Salvar</SubmitButton>
-            <Link href={href(4)} className={BTN2}>
-              Próximo: custo e liberar
-            </Link>
+            <button
+              type="submit"
+              formAction={salvarEContinuar.bind(null, id, 4)}
+              disabled={p.status === "rodando"}
+              className={BTN}
+            >
+              Salvar e continuar: custo e liberar
+            </button>
+            <SubmitButton className={BTN2}>Só salvar</SubmitButton>
           </div>
         </form>
       )}

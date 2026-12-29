@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, ArrowUp, CheckCircle2 } from "lucide-react";
 import type { BriefingPatch } from "@/components/briefing/useBriefingState";
+import AutoTextarea from "@/components/AutoTextarea";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -155,14 +156,14 @@ export default function BriefingAssistant({
 
       <div className="border-t border-border p-2.5 shrink-0">
         <div className="flex items-end gap-2 rounded-xl border border-border bg-surface focus-within:border-purple/50 transition-colors px-3 py-2">
-          <textarea
+          <AutoTextarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKeyDown}
             disabled={locked}
             rows={1}
             placeholder="Responda aqui..."
-            className="flex-1 bg-transparent text-white text-[13px] outline-none resize-none max-h-24 placeholder:text-muted/60 disabled:opacity-60 font-body leading-relaxed py-0.5"
+            className="flex-1 bg-transparent text-white text-[13px] outline-none min-w-0 placeholder:text-muted/60 disabled:opacity-60 font-body leading-relaxed py-0.5"
           />
           <button
             type="button"

@@ -123,6 +123,13 @@ export async function salvarProjeto(id: string, fd: FormData): Promise<void> {
   revalidatePath(`/dashboard/listening/${id}`);
 }
 
+// O passo de destino vai no bind, não num campo: o botão "continuar" do passo 2
+// fica fora do formulário, e o name/value dele não chega no FormData.
+export async function salvarEContinuar(id: string, passo: 3 | 4, fd: FormData): Promise<void> {
+  await salvarProjeto(id, fd);
+  redirect(`/dashboard/listening/${id}?passo=${passo}`);
+}
+
 export async function aprovarTeto(id: string): Promise<void> {
   const { supabase, user } = await sessao();
   const { error } = await supabase

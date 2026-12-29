@@ -10,6 +10,7 @@ import {
   useBriefingState,
   type BriefingState,
 } from "@/components/briefing/useBriefingState";
+import AutoTextarea from "@/components/AutoTextarea";
 
 type MarcaOption = { id: string; nome: string; pais: string | null };
 
@@ -53,6 +54,7 @@ export default function BriefingForm({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [maisAberto, setMaisAberto] = useState(false);
 
   // Marca cadastrada (DNA oficial) vs. report avulso (só briefing).
   // "" = ninguém escolheu ainda (bloqueia o envio quando há marcas cadastradas);
@@ -216,29 +218,19 @@ export default function BriefingForm({
     }
   }
 
+  // Opcional já preenchido (assistente ou arquivo) não pode ficar escondido.
+  const temOpcional = !!tom.trim() || memes.some((m) => m.trim());
+  // Com marca escolhida o nome vem dela; o campo só existe no report avulso.
+  const pedeCliente = marcaId === AVULSO || marcas.length === 0;
+  const rotulo = "text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body";
+  const nota = "text-muted/60 normal-case tracking-normal";
+
   const fieldClass =
     "bg-surface border border-border text-white text-[15px] rounded-xl p-4 outline-none focus:border-lime transition-colors placeholder:text-muted/70 disabled:opacity-60 font-body";
 
   return (
     <>
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-        <label className="group flex items-center gap-3 rounded-xl border border-dashed border-border bg-surface/60 px-4 py-3 cursor-pointer hover:border-lime/40 transition-colors">
-          <span className="shrink-0 w-9 h-9 rounded-lg bg-surface-2 border border-border grid place-items-center text-muted group-hover:text-lime transition-colors">
-            <Upload className="w-4 h-4" strokeWidth={2} />
-          </span>
-          <span className="flex flex-col">
-            <span className="text-white text-sm font-medium">Já tem um briefing pronto?</span>
-            <span className="text-muted text-[13px]">Suba um arquivo .yaml e a gente preenche os campos.</span>
-          </span>
-          <input
-            type="file"
-            accept=".yaml,.yml,text/yaml,application/x-yaml"
-            onChange={handleYamlUpload}
-            disabled={loading}
-            className="sr-only"
-          />
-        </label>
-
         {marcas.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <label className="text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body">
@@ -260,7 +252,7 @@ export default function BriefingForm({
                   {rotuloMarca(m)}
                 </option>
               ))}
-              <option value={AVULSO}>Report avulso (sem DNA, só o briefing)</option>
+              <option value={AVULSO}>Report avulso (sem marca)</option>
             </select>
             {marcaPendente ? (
               <span className="text-amber-300 text-[12px] flex items-center gap-1.5">
@@ -292,112 +284,134 @@ export default function BriefingForm({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {pedeCliente && (
           <div className="flex flex-col gap-1.5">
-            <label className="text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body">
-              Cliente
+            <label className={rotulo}>
+              Cliente <span className={nota}>(obrigatório)</span>
             </label>
-            <input
-              type="text"
+            <AutoTextarea
+              umaLinha
               value={cliente}
               onChange={(e) => setCliente(e.target.value)}
-              placeholder="Vivo Fibra"
-              disabled={loading || (marcaId !== "" && marcaId !== AVULSO)}
+              placeholder="Nome do cliente"
+              disabled={loading}
               className={fieldClass}
             />
           </div>
+        )}
 
-          <div className="flex flex-col gap-1.5">
-            <label className="text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body">
-              Data
-            </label>
-            <input
-              type="date"
-              value={data}
-              onChange={(e) => setData(e.target.value)}
-              disabled={loading}
-              className={`${fieldClass} [color-scheme:dark]`}
-            />
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <label className={rotulo}>
+            O que está acontecendo <span className={nota}>(obrigatório)</span>
+          </label>
+          <AutoTextarea
+            value={contexto}
+            onChange={(e) => setContexto(e.target.value)}
+            disabled={loading}
+            rows={4}
+            className={fieldClass}
+          />
+          <span className="text-muted/70 text-[12px]">
+            Ex.: Brasil 3x0 Escócia ontem, Vini Jr fez 2 gols. Próximo jogo dia 29/06. Calor de 33°C.
+          </span>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body">
-            Tom <span className="text-muted/60 normal-case tracking-normal">(opcional)</span>
+          <label className={rotulo}>
+            O que você quer deste report <span className={nota}>(opcional)</span>
           </label>
-          <input
-            type="text"
-            value={tom}
-            onChange={(e) => setTom(e.target.value)}
-            placeholder="irreverente, cultura pop brasileira"
+          <AutoTextarea
+            value={quero}
+            onChange={(e) => setQuero(e.target.value)}
             disabled={loading}
             className={fieldClass}
           />
+          <span className="text-muted/70 text-[12px]">
+            Ex.: Conectar o calor extremo com internet em casa, antes do jogo de segunda.
+          </span>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label className="text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body">
-            Contexto
-          </label>
-          <textarea
-            value={contexto}
-            onChange={(e) => setContexto(e.target.value)}
-            placeholder="Brasil 3x0 Escócia ontem. Vini Jr fez 2 gols. Próximo jogo: 29/06, Houston, 14h. Calor de 33°C."
-            disabled={loading}
-            className={`${fieldClass} min-h-[120px] resize-y`}
-          />
-        </div>
+        <details
+          open={maisAberto || temOpcional}
+          onToggle={(e) => setMaisAberto(e.currentTarget.open)}
+          className="rounded-xl border border-border px-4 py-3"
+        >
+          <summary className="cursor-pointer text-sm text-white font-medium">
+            Mais opções <span className="text-muted font-normal">: data, tom, memes e importar arquivo</span>
+          </summary>
+          <div className="flex flex-col gap-4 pt-4">
+            <div className="flex flex-col gap-1.5">
+              <label className={rotulo}>Data</label>
+              <input
+                type="date"
+                value={data}
+                onChange={(e) => setData(e.target.value)}
+                disabled={loading}
+                className={`${fieldClass} [color-scheme:dark]`}
+              />
+            </div>
 
-        <div className="flex flex-col gap-2">
-          <label className="text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body">
-            Memes que vi <span className="text-muted/60 normal-case tracking-normal">(opcional)</span>
-          </label>
-          <div className="flex flex-col gap-2">
-            {memes.map((meme, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={meme}
-                  onChange={(e) => updateMeme(i, e.target.value)}
-                  placeholder="Wepinko (Vini Jr + Virginia Fonseca)"
-                  disabled={loading}
-                  className={`${fieldClass} flex-1`}
-                />
-                <button
-                  type="button"
-                  onClick={() => removeMeme(i)}
-                  disabled={loading}
-                  aria-label="Remover meme"
-                  className="shrink-0 w-11 h-11 rounded-xl border border-border text-muted hover:text-white hover:border-lime/40 transition-colors flex items-center justify-center disabled:opacity-60"
-                >
-                  <X className="w-4 h-4" strokeWidth={2} />
-                </button>
+            <div className="flex flex-col gap-1.5">
+              <label className={rotulo}>
+                Tom <span className={nota}>(só se for diferente do tom da marca)</span>
+              </label>
+              <AutoTextarea
+                umaLinha
+                value={tom}
+                onChange={(e) => setTom(e.target.value)}
+                disabled={loading}
+                className={fieldClass}
+              />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label className={rotulo}>Memes que você viu</label>
+              <div className="flex flex-col gap-2">
+                {memes.map((meme, i) => (
+                  <div key={i} className="flex items-start gap-2">
+                    <AutoTextarea
+                      umaLinha
+                      value={meme}
+                      onChange={(e) => updateMeme(i, e.target.value)}
+                      disabled={loading}
+                      className={`${fieldClass} flex-1 min-w-0`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeMeme(i)}
+                      disabled={loading}
+                      aria-label="Remover meme"
+                      className="shrink-0 w-11 h-11 rounded-xl border border-border text-muted hover:text-white hover:border-lime/40 transition-colors flex items-center justify-center disabled:opacity-60"
+                    >
+                      <X className="w-4 h-4" strokeWidth={2} />
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={addMeme}
-            disabled={loading}
-            className="self-start flex items-center gap-1.5 text-sm text-muted hover:text-lime transition-colors font-body disabled:opacity-60"
-          >
-            <Plus className="w-4 h-4" strokeWidth={2.5} />
-            Adicionar meme
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={addMeme}
+                disabled={loading}
+                className="self-start flex items-center gap-1.5 text-sm text-muted hover:text-lime transition-colors font-body disabled:opacity-60"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.5} />
+                Adicionar meme
+              </button>
+            </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label className="text-muted text-[11px] uppercase tracking-[0.1em] font-medium font-body">
-            Quero <span className="text-muted/60 normal-case tracking-normal">(opcional)</span>
-          </label>
-          <textarea
-            value={quero}
-            onChange={(e) => setQuero(e.target.value)}
-            placeholder="Conectar o calor extremo com Fibra em casa. Publicar antes do jogo de segunda."
-            disabled={loading}
-            className={`${fieldClass} min-h-[100px] resize-y`}
-          />
-        </div>
+            <label className="flex items-center gap-2 text-sm text-muted hover:text-lime cursor-pointer w-fit">
+              <Upload className="w-4 h-4 shrink-0" strokeWidth={2} />
+              Importar briefing pronto (arquivo .yaml)
+              <input
+                type="file"
+                accept=".yaml,.yml,text/yaml,application/x-yaml"
+                onChange={handleYamlUpload}
+                disabled={loading}
+                className="sr-only"
+              />
+            </label>
+          </div>
+        </details>
 
         <button
           type="submit"
