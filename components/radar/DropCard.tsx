@@ -16,7 +16,9 @@ const FUNIL_CONFIG = {
   base:   { color: '#a8a29e', label: '→ BASE' },
 }
 
-export default function DropCard({ drop }: { drop: TrendDrop }) {
+// `semNotas`: link do cliente, sem status nem índices enquanto os drops antigos
+// carregam as notas da fórmula anterior.
+export default function DropCard({ drop, semNotas = false }: { drop: TrendDrop; semNotas?: boolean }) {
   const s = STATUS_CONFIG[drop.status_hype]
   const f = FUNIL_CONFIG[drop.categoria_funil]
 
@@ -30,9 +32,11 @@ export default function DropCard({ drop }: { drop: TrendDrop }) {
             {drop.marca.nome}
           </span>
         )}
-        <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', padding: '3px 10px', borderRadius: 20, background: s.bg, color: s.color, border: 'border' in s ? s.border : undefined }}>
-          {s.label}
-        </span>
+        {!semNotas && (
+          <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: '0.08em', padding: '3px 10px', borderRadius: 20, background: s.bg, color: s.color, border: 'border' in s ? s.border : undefined }}>
+            {s.label}
+          </span>
+        )}
         <span style={{ fontSize: 11, fontWeight: 500, color: f.color, letterSpacing: '0.06em', marginLeft: 'auto' }}>{f.label}</span>
       </div>
 
@@ -42,10 +46,12 @@ export default function DropCard({ drop }: { drop: TrendDrop }) {
           <Clock size={13} strokeWidth={2} />
           {new Date(drop.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
         </span>
-        <span style={{ marginLeft: 'auto', fontSize: 12, color: '#a8a29e', fontVariantNumeric: 'tabular-nums' }}>
-          <span style={{ fontSize: 10, letterSpacing: '0.14em', textTransform: 'uppercase', color: '#6e6a66', marginRight: 6, fontFamily: 'var(--font-space-grotesk), sans-serif' }}>Índice hype</span>
-          <span style={{ color: '#f5f3ef', fontWeight: 500 }}>{drop.indice_hype}</span>/100
-        </span>
+        {!semNotas && (
+          <span style={{ marginLeft: 'auto', fontSize: 12, color: '#a8a29e', fontVariantNumeric: 'tabular-nums' }}>
+            <span style={{ fontSize: 10, letterSpacing: '0.14em', textTransform: 'uppercase', color: '#6e6a66', marginRight: 6, fontFamily: 'var(--font-space-grotesk), sans-serif' }}>Índice hype</span>
+            <span style={{ color: '#f5f3ef', fontWeight: 500 }}>{drop.indice_hype}</span>/100
+          </span>
+        )}
       </div>
 
       <div style={{ height: 1, background: '#232323' }} />
@@ -60,21 +66,23 @@ export default function DropCard({ drop }: { drop: TrendDrop }) {
       </div>
 
       {/* scores — clean feature rows */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {[
-          { label: 'Densidade', value: drop.score_densidade },
-          { label: 'Transbordo', value: drop.score_transbordo },
-          { label: 'Velocidade', value: drop.score_velocidade },
-        ].map(({ label, value }) => (
-          <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 12, color: '#a8a29e', width: 84, flexShrink: 0 }}>{label}</span>
-            <div style={{ flex: 1, height: 6, borderRadius: 3, background: '#181818', overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${value}%`, background: 'linear-gradient(90deg, var(--purple-mid), var(--lime))', borderRadius: 3 }} />
+      {!semNotas && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {[
+            { label: 'Densidade', value: drop.score_densidade },
+            { label: 'Transbordo', value: drop.score_transbordo },
+            { label: 'Velocidade', value: drop.score_velocidade },
+          ].map(({ label, value }) => (
+            <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontSize: 12, color: '#a8a29e', width: 84, flexShrink: 0 }}>{label}</span>
+              <div style={{ flex: 1, height: 6, borderRadius: 3, background: '#181818', overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${value}%`, background: 'linear-gradient(90deg, var(--purple-mid), var(--lime))', borderRadius: 3 }} />
+              </div>
+              <span style={{ fontSize: 12, color: '#f5f3ef', fontWeight: 500, width: 24, textAlign: 'right', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</span>
             </div>
-            <span style={{ fontSize: 12, color: '#f5f3ef', fontWeight: 500, width: 24, textAlign: 'right', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{value}</span>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {drop.links_fontes?.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

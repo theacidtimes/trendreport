@@ -1,4 +1,6 @@
 import { anonimizar, combina, destaques, inicioDaSemana, lerDrops, porSemana, semArroba } from "../lib/radar/panorama";
+import { indiceDoDrop } from "../lib/radar/scoreHype";
+import { classificar, janelaMs } from "../lib/radar/momentum";
 import type { TrendDrop } from "../lib/types";
 
 // Panorama do radar. O que isto vigia: acervo cortado sem aviso (era o caso do
@@ -40,6 +42,22 @@ check("anonimiza os três textos", !/@/.test(Object.values(anonimizar(drop({ ins
 const d = drop({ insight_titulo: "Brechó virou ritual", gancho_produto: "Garimpo é identidade" });
 check("busca ignora acento e ordem", combina(d, "garimpo brecho"));
 check("busca exige todas as palavras", !combina(d, "brecho natal"));
+
+check("no link do cliente o destaque é por fontes",
+  destaques([drop({ id: "a", indice_hype: 90 }), drop({ id: "b", links_fontes: ["u", "v"] })], agora, true)[0].id === "b");
+
+const sinal = (url: string, upvotes: number, fonte: "twitter" | "tiktok" = "twitter") =>
+  ({ fonte, url, upvotes, comentarios: 0, titulo: "", snippet: "", coletado_em: "" });
+check("sem fonte o índice é zero", indiceDoDrop([]) === 0);
+check("um post popular de X não nasce com nota de um dígito", indiceDoDrop([sinal("a", 1500)]) >= 40, indiceDoDrop([sinal("a", 1500)]));
+check("mais fontes e redes pesam mais", indiceDoDrop([sinal("a", 1500), sinal("b", 1500, "tiktok")]) > indiceDoDrop([sinal("a", 3000)]));
+check("índice não passa de 100", indiceDoDrop(Array.from({ length: 9 }, (_, i) => sinal(String(i), 1e7, i % 2 ? "tiktok" : "twitter"))) <= 100);
+
+const base = { total: 100, totalAntes: 100, indice: 40 };
+check("tema que ganha espaço sobe", classificar({ ...base, tema: 20, temaAntes: 10 }) === "subindo");
+check("tema que perde espaço esfria", classificar({ ...base, tema: 5, temaAntes: 10 }) === "esfriando");
+check("coleta menor não esfria tema estável", classificar({ ...base, tema: 5, temaAntes: 10, total: 50 }) === "estabilizando");
+check("janela cabe duas varreduras semanais", janelaMs(168) === 14 * 864e5);
 
 async function paginacao() {
   const linhas = Array.from({ length: 1203 }, (_, i) => drop({ id: String(i) }));
