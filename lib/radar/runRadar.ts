@@ -382,11 +382,12 @@ async function processMarcaBatch(
   )
   const rows = await Promise.all(drops.map(async drop => {
     const links = (drop.links_fontes || []).filter((u: string) => urlsReais.has(u))
-    const dropScore = scoreForDrop(rawData, links, hype)
+    const dropScore = scoreForDrop(rawData, links)
     const status = await computeStatus(
       supabase,
       marca.id,
-      `${drop.insight_titulo}. ${drop.descricao_fato}`,
+      links,
+      marca.intervalo_horas,
       dropScore.total,
       runStart
     )

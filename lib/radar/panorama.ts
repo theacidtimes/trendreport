@@ -89,10 +89,12 @@ export function recentes<T extends { created_at: string }>(drops: T[], agora: nu
   return drops.filter((d) => new Date(d.created_at).getTime() >= agora - dias * DIA);
 }
 
-// Os de maior índice de hype entre os que entraram nos últimos 7 dias.
-export function destaques(drops: TrendDrop[], agora: number, n = 3): TrendDrop[] {
+// Os mais fortes entre os que entraram nos últimos 7 dias: por índice de hype ou,
+// no link do cliente, por quantidade de fontes (que vale também pro acervo antigo).
+export function destaques(drops: TrendDrop[], agora: number, porFontes = false, n = 3): TrendDrop[] {
+  const peso = (d: TrendDrop) => (porFontes ? (d.links_fontes?.length ?? 0) : d.indice_hype)
   return recentes(drops, agora, 7)
-    .sort((a, b) => b.indice_hype - a.indice_hype)
+    .sort((a, b) => peso(b) - peso(a))
     .slice(0, n);
 }
 

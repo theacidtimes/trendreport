@@ -47,15 +47,26 @@ export function scoreHype(data: RawDataPoint[]): HypeScore {
   return { total, densidade, transbordo, velocidade, status }
 }
 
-// Intensidade específica de UM drop: pontua apenas os sinais que ele cita como
-// fonte. Se o drop não mapear pra nenhum sinal coletado, usa o score do run.
-export function scoreForDrop(
-  data: RawDataPoint[],
-  links: string[],
-  fallback: HypeScore
-): HypeScore {
-  if (!links.length) return fallback
-  const subset = data.filter(d => links.includes(d.url))
-  if (subset.length === 0) return fallback
-  return scoreHype(subset)
+// Índice (0-100) de UM drop, pela evidência que ele cita. `scoreHype` não serve
+// aqui: foi feito pra uma coleta inteira de Reddit e notícia, e num drop que cita
+// um ou dois posts de X/TikTok dava quase sempre abaixo de 10. Sem fonte
+// conferida o índice é 0, em vez de herdar a nota da varredura.
+//   60% alcance: curtidas + comentários em escala log (100 mil ou mais = teto)
+//   25% corroboração: quantos sinais o drop cita (5 ou mais = teto)
+//   15% diversidade: quantas redes diferentes (3 ou mais = teto)
+export function indiceDoDrop(sinais: RawDataPoint[]): number {
+  const unicos = Array.from(new Map(sinais.map(s => [s.url, s])).values())
+  if (!unicos.length) return 0
+  const engajamento = unicos.reduce((acc, s) => acc + (s.upvotes || 0) + (s.comentarios || 0), 0)
+  const alcance = Math.min(100, Math.log10(1 + engajamento) * 20)
+  const corroboracao = Math.min(unicos.length, 5) * 20
+  const diversidade = Math.min(new Set(unicos.map(s => s.fonte)).size, 3) * 100 / 3
+  return Math.round(alcance * 0.6 + corroboracao * 0.25 + diversidade * 0.15)
+}
+
+// Notas de um drop: as três dimensões continuam as de `scoreHype`, só sobre os
+// sinais citados; o total é o índice acima.
+export function scoreForDrop(data: RawDataPoint[], links: string[]): HypeScore {
+  const citados = data.filter(d => links.includes(d.url))
+  return { ...scoreHype(citados), total: indiceDoDrop(citados) }
 }

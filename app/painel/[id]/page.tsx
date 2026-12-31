@@ -76,7 +76,7 @@ export default async function PainelPublico(
           )}
         </header>
 
-        <Panorama drops={drops} fontes={fontes} agora={Date.now()} />
+        <Panorama drops={drops} fontes={fontes} agora={Date.now()} semNotas />
       </div>
     </div>
   );

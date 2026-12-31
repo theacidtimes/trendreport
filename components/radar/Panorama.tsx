@@ -49,7 +49,9 @@ function Numero({ rotulo, valor }: { rotulo: string; valor: number }) {
 }
 
 // `agora` vem do servidor para o HTML renderizado lá e o do navegador baterem.
-export default function Panorama({ drops, fontes, agora }: { drops: TrendDrop[]; fontes: ContagemFonte[]; agora: number }) {
+export default function Panorama({ drops, fontes, agora, semNotas = false }: {
+  drops: TrendDrop[]; fontes: ContagemFonte[]; agora: number; semNotas?: boolean
+}) {
   const [busca, setBusca] = useState('')
   const [semana, setSemana] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -58,7 +60,7 @@ export default function Panorama({ drops, fontes, agora }: { drops: TrendDrop[];
   const [visiveis, setVisiveis] = useState(PASSO)
 
   const semanas = useMemo(() => porSemana(drops, agora), [drops, agora])
-  const emDestaque = useMemo(() => destaques(drops, agora), [drops, agora])
+  const emDestaque = useMemo(() => destaques(drops, agora, semNotas), [drops, agora, semNotas])
   const maior = Math.max(1, ...semanas.map((s) => s.total))
   const sinais = fontes.reduce((soma, f) => soma + f.total, 0)
 
@@ -161,16 +163,24 @@ export default function Panorama({ drops, fontes, agora }: { drops: TrendDrop[];
         </label>
 
         <div className="flex flex-wrap items-center gap-2">
-          {STATUS.map(([v, r]) => (
-            <Chip key={v} ligado={status === v} onClick={() => aplicar(() => setStatus(status === v ? null : v))}>{r}</Chip>
-          ))}
-          <span className="w-px h-4 bg-border mx-1" />
+          {!semNotas && (
+            <>
+              {STATUS.map(([v, r]) => (
+                <Chip key={v} ligado={status === v} onClick={() => aplicar(() => setStatus(status === v ? null : v))}>{r}</Chip>
+              ))}
+              <span className="w-px h-4 bg-border mx-1" />
+            </>
+          )}
           {FUNIL.map(([v, r]) => (
             <Chip key={v} ligado={funil === v} onClick={() => aplicar(() => setFunil(funil === v ? null : v))}>{r}</Chip>
           ))}
-          <span className="w-px h-4 bg-border mx-1" />
-          <Chip ligado={!porHype} onClick={() => aplicar(() => setPorHype(false))}>Recentes</Chip>
-          <Chip ligado={porHype} onClick={() => aplicar(() => setPorHype(true))}>Maior hype</Chip>
+          {!semNotas && (
+            <>
+              <span className="w-px h-4 bg-border mx-1" />
+              <Chip ligado={!porHype} onClick={() => aplicar(() => setPorHype(false))}>Recentes</Chip>
+              <Chip ligado={porHype} onClick={() => aplicar(() => setPorHype(true))}>Maior hype</Chip>
+            </>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted" aria-live="polite">
@@ -187,14 +197,14 @@ export default function Panorama({ drops, fontes, agora }: { drops: TrendDrop[];
               <X className="w-3 h-3" /> limpar filtros
             </button>
           )}
-          <span className="text-muted-2">Status e hype valem para o dia em que o drop foi gerado.</span>
+          {!semNotas && <span className="text-muted-2">Status e hype valem para o dia em que o drop foi gerado.</span>}
         </div>
 
         {filtrados.length === 0 ? (
           <p className="text-muted text-sm py-6">Nenhum drop para essa busca.</p>
         ) : (
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))' }}>
-            {filtrados.slice(0, visiveis).map((d) => <DropCard key={d.id} drop={d} />)}
+            {filtrados.slice(0, visiveis).map((d) => <DropCard key={d.id} drop={d} semNotas={semNotas} />)}
           </div>
         )}
 

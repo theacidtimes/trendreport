@@ -43,6 +43,21 @@ export default async function RadarPage(
     ? todas.filter((m) => regiaoDe(m.yaml_conhecimento?.pais) === regiao)
     : todas;
 
+  // Panorama só de quem tem o que mostrar, com a captura ligada primeiro.
+  const { data: contagens } = await supabase.from("marcas").select("id, trends_radar(count)");
+  const totalDrops = new Map(
+    ((contagens ?? []) as { id: string; trends_radar: { count: number }[] }[]).map(
+      (m) => [m.id, m.trends_radar[0]?.count ?? 0]
+    )
+  );
+  const comAcervo = marcas
+    .filter((m) => totalDrops.get(m.id))
+    .sort(
+      (a, b) =>
+        Number(b.status_varredura) - Number(a.status_varredura) ||
+        a.nome.localeCompare(b.nome, "pt-BR")
+    );
+
   const chip = (label: string, valor: Regiao | null) => {
     const on = regiao === valor;
     return (
@@ -94,18 +109,27 @@ export default async function RadarPage(
             <RadarStatus marcas={marcas} />
           </section>
 
-          {marcas.length > 0 && (
+          {comAcervo.length > 0 && (
             <section className="flex flex-col gap-3">
               <h2 className="kicker text-muted-2">Panorama por marca</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {marcas.map((m) => (
+                {comAcervo.map((m) => (
                   <Link
                     key={m.id}
                     href={`/dashboard/radar/panorama/${m.id}`}
                     className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-white hover:border-white/40 transition-colors"
                   >
-                    <span className="truncate">{m.nome}</span>
-                    <ArrowRight className="w-4 h-4 text-muted shrink-0" />
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${m.status_varredura ? "bg-lime" : "bg-muted-2"}`}
+                        title={m.status_varredura ? "Captura ligada" : "Captura desligada"}
+                      />
+                      <span className="truncate">{m.nome}</span>
+                    </span>
+                    <span className="flex items-center gap-2 text-muted shrink-0 tabular-nums">
+                      {totalDrops.get(m.id)}
+                      <ArrowRight className="w-4 h-4" />
+                    </span>
                   </Link>
                 ))}
               </div>
